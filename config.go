@@ -82,7 +82,7 @@ func defaultConfig() Config {
 	return Config{
 		URL:          "https://lichess.org/",
 		AbortTime:    30,
-		MoveOverhead: 2000,
+		MoveOverhead: 300,
 		Engine: EngineConfig{
 			DrawOrResign: DrawOrResign{
 				ResignScore:      -1000,

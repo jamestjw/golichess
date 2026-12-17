@@ -32,7 +32,7 @@ engine:
 abort_time: 30                     # Abort a game after this many seconds without a first move.
 fake_think_time: false             # Spend a little extra time per move to look human.
 rate_limiting_delay: 0             # Milliseconds to wait after each move.
-move_overhead: 2000                # Milliseconds subtracted from the clock before calling the engine.
+move_overhead: 300                 # Milliseconds subtracted from the clock before calling the engine. Raise it if the bot loses on time.
 max_takebacks_accepted: 0
 quit_after_all_games_finish: false # On Ctrl-C, finish running games first (Ctrl-C again to quit now).
 
