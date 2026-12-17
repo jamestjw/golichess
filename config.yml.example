@@ -69,3 +69,24 @@ greeting:                          # {me} and {opponent} are replaced. Leave emp
   goodbye: "Good game!"
   hello_spectators: "Hi! I'm {me}. Type !help for a list of commands I can respond to."
   goodbye_spectators: "Thanks for watching!"
+
+matchmaking:                       # Challenge other bots when idle. Standard chess with a real-time clock only.
+  allow_matchmaking: false
+  allow_during_games: false        # Also challenge while games run, if challenge.concurrency leaves a free slot.
+  challenge_timeout: 30            # Minutes to wait after the last game before sending a challenge. The minimum is 1.
+  challenge_initial_time:          # Clock base in seconds. Each challenge picks one at random.
+    - 60
+    - 180
+  challenge_increment:             # Increment in seconds. Each challenge picks one at random.
+    - 1
+    - 2
+  challenge_mode: "random"         # "casual", "rated" or "random".
+  opponent_min_rating: 600
+  opponent_max_rating: 4000
+# opponent_rating_difference: 300  # Max difference from the bot's rating. Replaces the min and max ratings when set.
+  rating_preference: "none"        # "none", "high" (favour stronger bots) or "low" (favour weaker bots).
+  challenge_filter: "none"         # After a decline: "none", "coarse" (skip that bot for a day) or
+                                   # "fine" (prefer other bots for the declined speed or mode for a day).
+# block_list:                      # Bots that are never challenged.
+#   - user1
+  include_challenge_block_list: false # Also skip the bots in challenge.block_list.

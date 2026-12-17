@@ -30,6 +30,7 @@ type Bot struct {
 	cfg     *Config
 	li      *Client
 	profile *Profile
+	mm      *Matchmaker
 
 	mu      sync.Mutex
 	queue   []*Challenge
@@ -48,6 +49,7 @@ func NewBot(cfg *Config, li *Client, profile *Profile) *Bot {
 		games:   map[string]bool{},
 		pending: map[string]time.Time{},
 		done:    make(chan string),
+		mm:      NewMatchmaker(cfg, li, *profile),
 	}
 }
 
@@ -83,6 +85,7 @@ loop:
 			b.mu.Lock()
 			delete(b.games, id)
 			b.mu.Unlock()
+			b.mm.GameDone()
 			b.logSlots("freed", id)
 		case <-tick.C:
 			b.expirePending()
@@ -98,6 +101,10 @@ loop:
 			}
 		}
 		b.acceptChallenges(ctx)
+		b.mu.Lock()
+		busy := b.busy() + len(b.queue)
+		b.mu.Unlock()
+		b.mm.Tick(ctx, busy)
 	}
 
 	b.mu.Lock()
@@ -179,6 +186,9 @@ func (b *Bot) handleEvent(ctx, gameCtx context.Context, ev event) {
 				}
 			}
 			b.mu.Unlock()
+			if ev.Type == "challengeDeclined" {
+				b.mm.Declined(ev.Challenge)
+			}
 		}
 	case "gameStart":
 		if ev.Game != nil {
@@ -186,6 +196,7 @@ func (b *Bot) handleEvent(ctx, gameCtx context.Context, ev event) {
 			if id == "" {
 				id = ev.Game.ID
 			}
+			b.mm.Started(id)
 			b.startGame(gameCtx, id, ev.Game.Speed)
 		}
 	}

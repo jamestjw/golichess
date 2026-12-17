@@ -58,6 +58,7 @@ Press Ctrl-C a second time to quit at once.
 - `engine`: the engine binary, its UCI options, pondering, extra `go` limits, and the resign and draw rules.
 - `challenge`: the challenges that the bot accepts, and the number of games that it plays at the same time.
 - `greeting`: the chat messages that the bot sends at the start and the end of each game.
+- `matchmaking`: when the bot challenges other bots, and which clocks, modes, and opponent ratings it uses.
 
 ## What the bot does
 
@@ -71,6 +72,9 @@ Press Ctrl-C a second time to quit at once.
 - It offers or accepts a draw when the engine score is within `offer_draw_score` of zero for `offer_draw_moves` moves in a row. `offer_draw_enabled` turns this on.
 - It answers takeback requests, and it accepts up to `max_takebacks_accepted` of them.
 - It aborts a game when nobody moves for `abort_time` seconds before each side has made a move.
+- It challenges a random online bot when `matchmaking.allow_matchmaking` is `true` and the bot has had no game for `challenge_timeout` minutes.
+- It cancels a challenge that nobody answers within 25 seconds. It waits at least a minute between challenges.
+- It pauses matchmaking for the time that Lichess gives when the bot reaches its daily limit of games against bots.
 - It answers the chat commands `!help`, `!wait`, `!name`, `!eval`, and `!queue`.
 - It reconnects when Lichess drops a stream, and it waits out Lichess rate limits.
 
@@ -80,7 +84,7 @@ golichess does not support these features of the Python lichess-bot:
 
 - Chess variants and correspondence games.
 - Polyglot opening books, online opening books, and endgame tablebases.
-- Matchmaking, which sends challenges to other bots.
+- Matchmaking `overrides` and `online_block_list`.
 - PGN game records.
 - XBoard engines and homemade Python engines.
 

@@ -32,6 +32,10 @@ const (
 	epUpgrade     = "api/bot/account/upgrade"
 	epStatus      = "api/users/status"
 	epTokenTest   = "api/token/test"
+	epOnlineBots  = "api/bot/online"
+	epChallenge   = "api/challenge/%s"
+	epCancel      = "api/challenge/%s/cancel"
+	epPublicData  = "api/user/%s"
 
 	maxChatLen = 140
 )
@@ -355,6 +359,116 @@ func (c *Client) AcceptChallenge(ctx context.Context, id string) error {
 func (c *Client) DeclineChallenge(ctx context.Context, id, reason string) error {
 	body, ct := form(url.Values{"reason": {reason}})
 	return c.do(ctx, request{method: http.MethodPost, endpoint: epDecline, args: []string{id}, body: body, contentType: ct}, nil)
+}
+
+type OnlineBot struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Perfs    map[string]struct {
+		Rating int `json:"rating"`
+		Games  int `json:"games"`
+	} `json:"perfs"`
+}
+
+func (c *Client) OnlineBots(ctx context.Context) ([]OnlineBot, error) {
+	resp, err := c.roundTrip(ctx, c.http, request{method: http.MethodGet, endpoint: epOnlineBots})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var bots []OnlineBot
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var bot OnlineBot
+		if err := json.Unmarshal(line, &bot); err != nil {
+			return nil, fmt.Errorf("online bots: %w", err)
+		}
+		bots = append(bots, bot)
+	}
+	return bots, sc.Err()
+}
+
+func (c *Client) IsBlocking(ctx context.Context, username string) (bool, error) {
+	var resp struct {
+		Blocking bool `json:"blocking"`
+	}
+	err := c.do(ctx, request{method: http.MethodGet, endpoint: epPublicData, args: []string{username}}, &resp)
+	return resp.Blocking, err
+}
+
+type ChallengeRefusedError struct {
+	Status        int
+	Body          string
+	RateLimitKey  string
+	RateLimitWait time.Duration
+}
+
+func (e *ChallengeRefusedError) Error() string {
+	return fmt.Sprintf("challenge refused: HTTP %d: %s", e.Status, strings.TrimSpace(e.Body))
+}
+
+func (e *ChallengeRefusedError) DailyLimit() bool {
+	return e.RateLimitKey == "bot.vsBot.day"
+}
+
+// CreateChallenge skips roundTrip because a refused challenge carries a
+// rate-limit body that roundTrip's generic 429 handling would throw away.
+func (c *Client) CreateChallenge(ctx context.Context, username string, rated bool, limit, increment int) (string, error) {
+	if left := c.rateLimitLeft(epChallenge); left > 0 {
+		return "", &RateLimitedError{Endpoint: epChallenge, Wait: left}
+	}
+	body, ct := form(url.Values{
+		"rated":           {fmt.Sprint(rated)},
+		"clock.limit":     {fmt.Sprint(limit)},
+		"clock.increment": {fmt.Sprint(increment)},
+		"variant":         {"standard"},
+		"color":           {"random"},
+	})
+	req, err := c.buildRequest(ctx, request{method: http.MethodPost, endpoint: epChallenge, args: []string{username}, body: body, contentType: ct})
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+
+	var parsed struct {
+		ID        string `json:"id"`
+		Challenge *struct {
+			ID string `json:"id"`
+		} `json:"challenge"`
+		Ratelimit *struct {
+			Key     string  `json:"key"`
+			Seconds float64 `json:"seconds"`
+		} `json:"ratelimit"`
+	}
+	_ = json.Unmarshal(data, &parsed)
+	if resp.StatusCode < 300 {
+		if parsed.ID != "" {
+			return parsed.ID, nil
+		}
+		if parsed.Challenge != nil && parsed.Challenge.ID != "" {
+			return parsed.Challenge.ID, nil
+		}
+	}
+	refused := &ChallengeRefusedError{Status: resp.StatusCode, Body: string(data)}
+	if parsed.Ratelimit != nil {
+		refused.RateLimitKey = parsed.Ratelimit.Key
+		refused.RateLimitWait = time.Duration(parsed.Ratelimit.Seconds * float64(time.Second))
+	}
+	return "", refused
+}
+
+func (c *Client) CancelChallenge(ctx context.Context, id string) error {
+	return c.post(ctx, epCancel, id)
 }
 
 func (c *Client) openStream(ctx context.Context, endpoint string, args ...string) (io.ReadCloser, error) {

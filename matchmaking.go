@@ -1,0 +1,282 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	challengeExpiry      = 25 * time.Second
+	minChallengeInterval = time.Minute
+	maxWaitDuringGames   = 10 * time.Minute
+	declineFilterTime    = 24 * time.Hour
+	profileRefresh       = 5 * time.Minute
+)
+
+type filterKey struct {
+	user   string
+	aspect string
+}
+
+type Matchmaker struct {
+	cfg         MatchmakingConfig
+	concurrency int
+	li          *Client
+	profile     Profile
+	now         func() time.Time
+	rand        *rand.Rand
+
+	challengeID      string
+	lastChallenge    time.Time
+	lastGameEnded    time.Time
+	lastProfile      time.Time
+	rateLimitedUntil time.Time
+	filters          map[filterKey]time.Time
+}
+
+func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
+	m := &Matchmaker{
+		cfg:         cfg.Matchmaking,
+		concurrency: cfg.Challenge.Concurrency,
+		li:          li,
+		profile:     profile,
+		now:         time.Now,
+		rand:        rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)),
+		filters:     map[filterKey]time.Time{},
+	}
+	start := m.now()
+	m.lastChallenge = start
+	m.lastGameEnded = start
+	m.lastProfile = start
+	blocked := slices.Clone(cfg.Matchmaking.BlockList)
+	if cfg.Matchmaking.IncludeChallengeBlockList {
+		blocked = append(blocked, cfg.Challenge.BlockList...)
+	}
+	for _, name := range blocked {
+		m.filters[filterKey{user: strings.ToLower(name)}] = start.Add(10 * 365 * 24 * time.Hour)
+	}
+	if m.cfg.AllowMatchmaking {
+		slog.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
+	}
+	return m
+}
+
+func (m *Matchmaker) filtered(user, aspect string) bool {
+	return m.now().Before(m.filters[filterKey{strings.ToLower(user), aspect}])
+}
+
+func (m *Matchmaker) addFilter(user, aspect string, d time.Duration) {
+	m.filters[filterKey{strings.ToLower(user), aspect}] = m.now().Add(d)
+}
+
+func (m *Matchmaker) nextChallengeTime() time.Time {
+	t := m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout) * time.Minute)
+	if next := m.lastChallenge.Add(minChallengeInterval); next.After(t) {
+		t = next
+	}
+	if m.rateLimitedUntil.After(t) {
+		t = m.rateLimitedUntil
+	}
+	return t
+}
+
+func (m *Matchmaker) GameDone() {
+	m.lastGameEnded = m.now()
+}
+
+func (m *Matchmaker) Started(gameID string) {
+	if m.challengeID == gameID {
+		m.challengeID = ""
+	}
+}
+
+func (m *Matchmaker) Declined(c *Challenge) {
+	if c.DestUser == nil || !strings.EqualFold(c.challenger().ID, m.profile.ID) {
+		return
+	}
+	m.Started(c.ID)
+	opponent := c.DestUser.Name
+	slog.Info("challenge declined", "opponent", opponent, "reason", c.DeclineReasonKey)
+	if m.cfg.ChallengeFilter == "none" {
+		return
+	}
+	aspect := ""
+	if m.cfg.ChallengeFilter == "fine" {
+		switch strings.ToLower(c.DeclineReasonKey) {
+		case "toofast", "tooslow", "timecontrol":
+			aspect = c.Speed
+		case "rated", "casual":
+			aspect = c.mode()
+		case "standard", "variant":
+			aspect = "standard"
+		}
+	}
+	m.addFilter(opponent, aspect, declineFilterTime)
+	slog.Info("not challenging this bot again today", "opponent", opponent, "aspect", aspect)
+}
+
+// Tick creates a challenge when the bot has been idle long enough. busy is
+// the number of running games plus accepted challenges and queued ones.
+func (m *Matchmaker) Tick(ctx context.Context, busy int) {
+	if !m.cfg.AllowMatchmaking {
+		return
+	}
+	maxGames := min(1, m.concurrency)
+	maxWait := time.Duration(1<<63 - 1)
+	if m.cfg.AllowDuringGames {
+		maxGames = m.concurrency
+		maxWait = maxWaitDuringGames
+	}
+	now := m.now()
+	if busy >= maxGames || busy > 0 && now.Sub(m.lastChallenge) < maxWait {
+		return
+	}
+
+	expired := m.challengeID != "" && now.Sub(m.lastChallenge) >= challengeExpiry
+	if expired {
+		slog.Info("cancelling unanswered challenge", "id", m.challengeID)
+		if err := m.li.CancelChallenge(ctx, m.challengeID); err != nil {
+			slog.Debug("cancel failed", "id", m.challengeID, "err", err)
+		}
+		m.challengeID = ""
+	}
+	idle := !now.Before(m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout)*time.Minute)) && !now.Before(m.rateLimitedUntil)
+	if !(idle || expired) || now.Sub(m.lastChallenge) <= minChallengeInterval {
+		return
+	}
+	m.challenge(ctx)
+}
+
+func gameCategory(base, increment int) string {
+	switch d := base + 40*increment; {
+	case d < 179:
+		return "bullet"
+	case d < 479:
+		return "blitz"
+	case d < 1499:
+		return "rapid"
+	}
+	return "classical"
+}
+
+func (m *Matchmaker) refreshProfile(ctx context.Context) {
+	if m.now().Sub(m.lastProfile) < profileRefresh {
+		return
+	}
+	m.lastProfile = m.now()
+	if p, err := m.li.Profile(ctx); err == nil {
+		m.profile = *p
+	}
+}
+
+func (m *Matchmaker) challenge(ctx context.Context) {
+	m.lastChallenge = m.now()
+	m.refreshProfile(ctx)
+
+	rated := m.cfg.ChallengeMode == "rated"
+	if m.cfg.ChallengeMode == "random" {
+		rated = m.rand.IntN(2) == 0
+	}
+	mode := "casual"
+	if rated {
+		mode = "rated"
+	}
+	base := m.cfg.ChallengeInitialTime[m.rand.IntN(len(m.cfg.ChallengeInitialTime))]
+	inc := m.cfg.ChallengeIncrement[m.rand.IntN(len(m.cfg.ChallengeIncrement))]
+	if base == 0 && inc == 0 {
+		slog.Error("matchmaking picked a 0+0 clock; give challenge_initial_time or challenge_increment a value above 0")
+		return
+	}
+	speed := gameCategory(base, inc)
+
+	lo, hi := m.cfg.OpponentMinRating, m.cfg.OpponentMaxRating
+	if d := m.cfg.OpponentRatingDifference; d != nil {
+		if r := m.profile.Perfs[speed].Rating; r > 0 {
+			lo, hi = r-*d, r+*d
+		}
+	}
+	slog.Info("looking for a bot to challenge", "speed", speed, "mode", mode, "min_rating", lo, "max_rating", hi)
+
+	bots, err := m.li.OnlineBots(ctx)
+	if err != nil {
+		slog.Warn("could not list online bots", "err", err)
+		return
+	}
+	var suitable, ready []OnlineBot
+	for _, b := range bots {
+		perf := b.Perfs[speed]
+		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
+			continue
+		}
+		suitable = append(suitable, b)
+		if m.cfg.ChallengeFilter != "fine" || !m.filtered(b.Username, speed) && !m.filtered(b.Username, mode) && !m.filtered(b.Username, "standard") {
+			ready = append(ready, b)
+		}
+	}
+	if len(ready) > 0 {
+		suitable = ready
+	}
+	if len(suitable) == 0 {
+		slog.Info("no suitable bots online")
+		return
+	}
+
+	opponent := m.pick(suitable, speed, lo, hi)
+	if blocking, err := m.li.IsBlocking(ctx, opponent.Username); err == nil && blocking {
+		slog.Info("skipping a bot you block on Lichess", "opponent", opponent.Username)
+		m.addFilter(opponent.Username, "", 10*365*24*time.Hour)
+		return
+	}
+
+	slog.Info("challenging", "opponent", opponent.Username, "rating", opponent.Perfs[speed].Rating, "clock", fmt.Sprintf("%d+%d", base, inc), "mode", mode)
+	id, err := m.li.CreateChallenge(ctx, opponent.Username, rated, base, inc)
+	if err == nil {
+		m.challengeID = id
+		return
+	}
+	slog.Warn("could not create challenge", "opponent", opponent.Username, "err", err)
+	var refused *ChallengeRefusedError
+	var limited *RateLimitedError
+	switch {
+	case errors.As(err, &refused) && refused.DailyLimit() && refused.Status == 429:
+		m.rateLimitedUntil = m.now().Add(refused.RateLimitWait)
+		slog.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
+	case errors.As(err, &refused) && refused.DailyLimit():
+		m.addFilter(opponent.Username, "", refused.RateLimitWait)
+	case errors.As(err, &refused):
+		m.addFilter(opponent.Username, "", declineFilterTime)
+	case errors.As(err, &limited):
+		m.rateLimitedUntil = m.now().Add(limited.Wait)
+	}
+}
+
+func (m *Matchmaker) pick(bots []OnlineBot, speed string, lo, hi int) OnlineBot {
+	weights := make([]int, len(bots))
+	total := 0
+	for i, b := range bots {
+		r := b.Perfs[speed].Rating
+		switch m.cfg.RatingPreference {
+		case "high":
+			weights[i] = r - min(lo-(hi-lo), lo-1)
+		case "low":
+			weights[i] = max(hi+(hi-lo), hi+1) - r
+		default:
+			weights[i] = 1
+		}
+		total += weights[i]
+	}
+	n := m.rand.IntN(total)
+	for i, w := range weights {
+		if n < w {
+			return bots[i]
+		}
+		n -= w
+	}
+	return bots[len(bots)-1]
+}

@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeMatchServer struct {
+	mu         sync.Mutex
+	challenges []url.Values
+	targets    []string
+	cancelled  []string
+	reply      func(w http.ResponseWriter)
+}
+
+func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	path := r.URL.Path
+	switch {
+	case path == "/api/bot/online":
+		for _, line := range []string{
+			`{"id":"testbot","username":"TestBot","perfs":{"blitz":{"rating":1500,"games":10}}}`,
+			`{"id":"good","username":"Good","perfs":{"blitz":{"rating":1550,"games":10}}}`,
+			`{"id":"strong","username":"Strong","perfs":{"blitz":{"rating":1700,"games":10}}}`,
+			`{"id":"fresh","username":"Fresh","perfs":{"blitz":{"rating":1500,"games":0}}}`,
+			`{"id":"blocked","username":"Blocked","perfs":{"blitz":{"rating":1500,"games":10}}}`,
+		} {
+			fmt.Fprintln(w, line)
+		}
+	case strings.HasPrefix(path, "/api/user/"):
+		fmt.Fprint(w, `{"blocking":false}`)
+	case strings.HasSuffix(path, "/cancel"):
+		f.cancelled = append(f.cancelled, strings.Split(path, "/")[3])
+		fmt.Fprint(w, `{"ok":true}`)
+	case strings.HasPrefix(path, "/api/challenge/"):
+		r.ParseForm()
+		f.challenges = append(f.challenges, r.PostForm)
+		f.targets = append(f.targets, strings.TrimPrefix(path, "/api/challenge/"))
+		if f.reply != nil {
+			f.reply(w)
+			return
+		}
+		fmt.Fprintf(w, `{"id":"c%d"}`, len(f.challenges))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *fakeMatchServer) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.challenges)
+}
+
+func newTestMatchmaker(t *testing.T, f *fakeMatchServer, filter string) (*Matchmaker, *time.Time) {
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	cfg := defaultConfig()
+	diff := 100
+	cfg.Challenge.BlockList = []string{"blocked"}
+	cfg.Matchmaking = MatchmakingConfig{
+		AllowMatchmaking:          true,
+		ChallengeTimeout:          1,
+		ChallengeInitialTime:      []int{180},
+		ChallengeIncrement:        []int{2},
+		ChallengeMode:             "rated",
+		OpponentMinRating:         600,
+		OpponentMaxRating:         4000,
+		OpponentRatingDifference:  &diff,
+		RatingPreference:          "none",
+		ChallengeFilter:           filter,
+		IncludeChallengeBlockList: true,
+	}
+	li, _ := NewClient(srv.URL+"/", "tok")
+	clock := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	profile := Profile{ID: "testbot", Username: "TestBot", Perfs: map[string]Perf{"blitz": {Rating: 1500}}}
+	m := NewMatchmaker(&cfg, li, profile)
+	m.now = func() time.Time { return clock }
+	m.lastChallenge, m.lastGameEnded, m.lastProfile = clock, clock, clock
+	return m, &clock
+}
+
+func TestMatchmakingChallengesSuitableBot(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "coarse")
+	ctx := context.Background()
+
+	*clock = clock.Add(30 * time.Second)
+	m.Tick(ctx, 0)
+	if f.count() != 0 {
+		t.Fatal("challenged before challenge_timeout passed")
+	}
+
+	*clock = clock.Add(time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("got %d challenges, want 1", f.count())
+	}
+	got := f.challenges[0]
+	if f.targets[0] != "Good" || got.Get("rated") != "true" || got.Get("clock.limit") != "180" ||
+		got.Get("clock.increment") != "2" || got.Get("variant") != "standard" {
+		t.Fatalf("challenged %s with %v", f.targets[0], got)
+	}
+
+	*clock = clock.Add(30 * time.Second)
+	m.Tick(ctx, 0)
+	if len(f.cancelled) != 1 || f.cancelled[0] != "c1" {
+		t.Fatalf("cancelled = %v, want [c1]", f.cancelled)
+	}
+	if f.count() != 1 {
+		t.Fatal("challenged again within a minute")
+	}
+
+	*clock = clock.Add(31 * time.Second)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatalf("got %d challenges, want 2", f.count())
+	}
+
+	m.Declined(&Challenge{
+		ID: "c2", Speed: "blitz", Rated: true, DeclineReasonKey: "later",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatal("challenged a bot that declined today")
+	}
+
+	*clock = clock.Add(25 * time.Hour)
+	m.Tick(ctx, 0)
+	if f.count() != 3 {
+		t.Fatal("decline filter did not expire after a day")
+	}
+}
+
+func TestMatchmakingStopsAtDailyLimit(t *testing.T) {
+	f := &fakeMatchServer{reply: func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprint(w, `{"error":"Too many games","ratelimit":{"key":"bot.vsBot.day","seconds":3600}}`)
+	}}
+	m, clock := newTestMatchmaker(t, f, "none")
+	ctx := context.Background()
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("got %d challenges, want 1", f.count())
+	}
+	*clock = clock.Add(30 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatal("challenged during the daily limit")
+	}
+	f.reply = nil
+	*clock = clock.Add(31 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatal("did not challenge after the daily limit ended")
+	}
+}
+
+func TestMatchmakingWaitsForGames(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(context.Background(), 1)
+	if f.count() != 0 {
+		t.Fatal("challenged while a game was running")
+	}
+}

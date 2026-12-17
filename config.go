@@ -10,17 +10,34 @@ import (
 )
 
 type Config struct {
-	Token                   string          `yaml:"token"`
-	URL                     string          `yaml:"url"`
-	Engine                  EngineConfig    `yaml:"engine"`
-	AbortTime               int             `yaml:"abort_time"`
-	FakeThinkTime           bool            `yaml:"fake_think_time"`
-	RateLimitingDelay       int             `yaml:"rate_limiting_delay"`
-	MoveOverhead            int             `yaml:"move_overhead"`
-	MaxTakebacksAccepted    int             `yaml:"max_takebacks_accepted"`
-	QuitAfterAllGamesFinish bool            `yaml:"quit_after_all_games_finish"`
-	Challenge               ChallengeConfig `yaml:"challenge"`
-	Greeting                GreetingConfig  `yaml:"greeting"`
+	Token                   string            `yaml:"token"`
+	URL                     string            `yaml:"url"`
+	Engine                  EngineConfig      `yaml:"engine"`
+	AbortTime               int               `yaml:"abort_time"`
+	FakeThinkTime           bool              `yaml:"fake_think_time"`
+	RateLimitingDelay       int               `yaml:"rate_limiting_delay"`
+	MoveOverhead            int               `yaml:"move_overhead"`
+	MaxTakebacksAccepted    int               `yaml:"max_takebacks_accepted"`
+	QuitAfterAllGamesFinish bool              `yaml:"quit_after_all_games_finish"`
+	Challenge               ChallengeConfig   `yaml:"challenge"`
+	Greeting                GreetingConfig    `yaml:"greeting"`
+	Matchmaking             MatchmakingConfig `yaml:"matchmaking"`
+}
+
+type MatchmakingConfig struct {
+	AllowMatchmaking          bool     `yaml:"allow_matchmaking"`
+	AllowDuringGames          bool     `yaml:"allow_during_games"`
+	ChallengeTimeout          int      `yaml:"challenge_timeout"`
+	ChallengeInitialTime      []int    `yaml:"challenge_initial_time"`
+	ChallengeIncrement        []int    `yaml:"challenge_increment"`
+	ChallengeMode             string   `yaml:"challenge_mode"`
+	OpponentMinRating         int      `yaml:"opponent_min_rating"`
+	OpponentMaxRating         int      `yaml:"opponent_max_rating"`
+	OpponentRatingDifference  *int     `yaml:"opponent_rating_difference"`
+	RatingPreference          string   `yaml:"rating_preference"`
+	ChallengeFilter           string   `yaml:"challenge_filter"`
+	BlockList                 []string `yaml:"block_list"`
+	IncludeChallengeBlockList bool     `yaml:"include_challenge_block_list"`
 }
 
 type EngineConfig struct {
@@ -104,6 +121,16 @@ func defaultConfig() Config {
 			MaxRating:                   4000,
 			MaxSimultaneousGamesPerUser: 5,
 		},
+		Matchmaking: MatchmakingConfig{
+			ChallengeTimeout:     30,
+			ChallengeInitialTime: []int{60, 180},
+			ChallengeIncrement:   []int{1, 2},
+			ChallengeMode:        "random",
+			OpponentMinRating:    600,
+			OpponentMaxRating:    4000,
+			RatingPreference:     "none",
+			ChallengeFilter:      "none",
+		},
 	}
 }
 
@@ -148,6 +175,7 @@ func (c *Config) validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("challenge.preference must be \"none\", \"human\" or \"bot\", got %q", c.Challenge.Preference))
 	}
+	errs = append(errs, c.Matchmaking.validate()...)
 	for name := range c.Engine.UCIOptions {
 		switch strings.ToLower(name) {
 		case "ponder", "uci_chess960", "uci_variant", "uci_opponent", "multipv":
@@ -155,4 +183,33 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (m *MatchmakingConfig) validate() []error {
+	var errs []error
+	if m.ChallengeTimeout < 1 {
+		errs = append(errs, errors.New("matchmaking.challenge_timeout must be at least 1 minute"))
+	}
+	switch m.ChallengeMode {
+	case "casual", "rated", "random":
+	default:
+		errs = append(errs, fmt.Errorf("matchmaking.challenge_mode must be \"casual\", \"rated\" or \"random\", got %q", m.ChallengeMode))
+	}
+	switch m.RatingPreference {
+	case "none", "high", "low":
+	default:
+		errs = append(errs, fmt.Errorf("matchmaking.rating_preference must be \"none\", \"high\" or \"low\", got %q", m.RatingPreference))
+	}
+	switch m.ChallengeFilter {
+	case "none", "coarse", "fine":
+	default:
+		errs = append(errs, fmt.Errorf("matchmaking.challenge_filter must be \"none\", \"coarse\" or \"fine\", got %q", m.ChallengeFilter))
+	}
+	if m.AllowMatchmaking && (len(m.ChallengeInitialTime) == 0 || len(m.ChallengeIncrement) == 0) {
+		errs = append(errs, errors.New("matchmaking.challenge_initial_time and matchmaking.challenge_increment need at least one value each"))
+	}
+	if m.OpponentMinRating > m.OpponentMaxRating {
+		errs = append(errs, errors.New("matchmaking.opponent_min_rating is above opponent_max_rating"))
+	}
+	return errs
 }

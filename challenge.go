@@ -53,8 +53,9 @@ type Challenge struct {
 		Increment   *int   `json:"increment"`
 		DaysPerTurn *int   `json:"daysPerTurn"`
 	} `json:"timeControl"`
-	Challenger *Player `json:"challenger"`
-	DestUser   *Player `json:"destUser"`
+	Challenger       *Player `json:"challenger"`
+	DestUser         *Player `json:"destUser"`
+	DeclineReasonKey string  `json:"declineReasonKey"`
 }
 
 func (c *Challenge) challenger() Player {
