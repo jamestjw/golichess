@@ -35,12 +35,14 @@ type Matchmaker struct {
 	rand        *rand.Rand
 
 	challengeID      string
+	challengeTo      string
 	lastChallenge    time.Time
 	lastGameEnded    time.Time
 	lastProfile      time.Time
 	rateLimitedUntil time.Time
 	backoff          time.Duration
 	filters          map[filterKey]time.Time
+	history          *opponentHistory
 }
 
 func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
@@ -52,6 +54,7 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 		now:         time.Now,
 		rand:        rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)),
 		filters:     map[filterKey]time.Time{},
+		history:     loadHistory(cfg.Matchmaking.HistoryFile),
 	}
 	start := m.now()
 	m.lastChallenge = start
@@ -65,7 +68,7 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 		m.filters[filterKey{user: strings.ToLower(name)}] = start.Add(10 * 365 * 24 * time.Hour)
 	}
 	if m.cfg.AllowMatchmaking {
-		slog.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
+		slog.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly), "bots_skipped_for_refusals", m.history.countSkipped(start))
 	}
 	return m
 }
@@ -95,17 +98,31 @@ func (m *Matchmaker) GameDone() {
 
 func (m *Matchmaker) Started(gameID string) {
 	if m.challengeID == gameID {
+		m.history.accepted(m.challengeTo)
 		m.challengeID = ""
 	}
+}
+
+func informativeDecline(reason string) bool {
+	switch strings.ToLower(reason) {
+	case "toofast", "tooslow", "timecontrol", "rated", "casual", "standard", "variant":
+		return true
+	}
+	return false
 }
 
 func (m *Matchmaker) Declined(c *Challenge) {
 	if c.DestUser == nil || !strings.EqualFold(c.challenger().ID, m.profile.ID) {
 		return
 	}
-	m.Started(c.ID)
 	opponent := c.DestUser.Name
 	slog.Info("challenge declined", "opponent", opponent, "reason", c.DeclineReasonKey)
+	if m.challengeID == c.ID {
+		m.challengeID = ""
+		if !informativeDecline(c.DeclineReasonKey) {
+			m.history.refused(opponent, "declined: "+c.DeclineReasonKey, m.now())
+		}
+	}
 	if m.cfg.ChallengeFilter == "none" {
 		return
 	}
@@ -148,6 +165,7 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 			slog.Debug("cancel failed", "id", m.challengeID, "err", err)
 		}
 		m.challengeID = ""
+		m.history.refused(m.challengeTo, "unanswered", now)
 	}
 	idle := !now.Before(m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout)*time.Minute)) && !now.Before(m.rateLimitedUntil)
 	if !(idle || expired) || now.Sub(m.lastChallenge) <= minChallengeInterval {
@@ -214,7 +232,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	var suitable, ready []OnlineBot
 	for _, b := range bots {
 		perf := b.Perfs[speed]
-		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
+		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
 			continue
 		}
 		suitable = append(suitable, b)
@@ -241,6 +259,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	id, err := m.li.CreateChallenge(ctx, opponent.Username, rated, base, inc)
 	if err == nil {
 		m.challengeID = id
+		m.challengeTo = opponent.Username
 		m.backoff = 0
 		return
 	}
@@ -259,6 +278,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		slog.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused):
 		m.addFilter(opponent.Username, "", declineFilterTime)
+		m.history.refused(opponent.Username, fmt.Sprintf("refused with HTTP %d", refused.Status), m.now())
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)
 	}

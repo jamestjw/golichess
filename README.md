@@ -75,6 +75,8 @@ Press Ctrl-C a second time to quit at once.
 - It challenges a random online bot when `matchmaking.allow_matchmaking` is `true` and the bot has had no game for `challenge_timeout` minutes.
 - It cancels a challenge that nobody answers within 25 seconds. It waits at least a minute between challenges.
 - It pauses matchmaking for the time that Lichess gives when the bot reaches its daily limit of games against bots.
+- It pauses matchmaking, for 5 minutes and then up to an hour, when Lichess rate limits the bot's challenges.
+- It stops challenging a bot for 7 days after 3 refusals in a row, and doubles that each further refusal, up to 90 days. A refusal is a challenge that is declined without a time-control, mode, or variant reason, left unanswered, or rejected by Lichess. An accepted challenge clears the count. Set `matchmaking.history_file` to keep this record across restarts.
 - It answers the chat commands `!help`, `!wait`, `!name`, `!eval`, and `!queue`.
 - It reconnects when Lichess drops a stream, and it waits out Lichess rate limits.
 

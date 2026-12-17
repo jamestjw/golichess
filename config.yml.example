@@ -90,3 +90,5 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
 # block_list:                      # Bots that are never challenged.
 #   - user1
   include_challenge_block_list: false # Also skip the bots in challenge.block_list.
+# history_file: matchmaking.json  # Where to keep each bot's record of accepted and refused challenges,
+                                   # so skips survive restarts. Without it the record is kept in memory.

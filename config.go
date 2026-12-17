@@ -38,6 +38,7 @@ type MatchmakingConfig struct {
 	ChallengeFilter           string   `yaml:"challenge_filter"`
 	BlockList                 []string `yaml:"block_list"`
 	IncludeChallengeBlockList bool     `yaml:"include_challenge_block_list"`
+	HistoryFile               string   `yaml:"history_file"`
 }
 
 type EngineConfig struct {

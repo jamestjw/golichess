@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -211,5 +212,58 @@ func TestMatchmakingWaitsForGames(t *testing.T) {
 	m.Tick(context.Background(), 1)
 	if f.count() != 0 {
 		t.Fatal("challenged while a game was running")
+	}
+}
+
+func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	path := filepath.Join(t.TempDir(), "history.json")
+	m.history = loadHistory(path)
+	ctx := context.Background()
+	decline := func(reason string) {
+		t.Helper()
+		*clock = clock.Add(2 * time.Minute)
+		m.Tick(ctx, 0)
+		id := fmt.Sprintf("c%d", f.count())
+		if m.challengeID != id {
+			t.Fatalf("challenge %s was not sent", id)
+		}
+		m.Declined(&Challenge{
+			ID: id, Speed: "blitz", Rated: true, DeclineReasonKey: reason,
+			Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+		})
+	}
+
+	decline("generic")
+	decline("tooFast")
+	decline("later")
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	m.Tick(ctx, 0)
+	*clock = clock.Add(30 * time.Second)
+	m.Tick(ctx, 0)
+	if len(f.cancelled) != 1 {
+		t.Fatalf("cancelled = %v, want one unanswered challenge", f.cancelled)
+	}
+	sent := f.count()
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != sent {
+		t.Fatal("challenged a bot after three refusals in a row")
+	}
+	if !loadHistory(path).skipped("Good", *clock) {
+		t.Fatal("skip was not saved to the history file")
+	}
+
+	*clock = clock.Add(7 * 24 * time.Hour)
+	m.Tick(ctx, 0)
+	if f.count() != sent+1 {
+		t.Fatal("did not challenge the bot after the skip ended")
+	}
+	m.Started(m.challengeID)
+	r := loadHistory(path).Opponents["good"]
+	if r.Accepted != 1 || r.Refused != 3 || r.Streak != 0 || !r.SkipUntil.IsZero() {
+		t.Fatalf("record after an accepted challenge = %+v", r)
 	}
 }
