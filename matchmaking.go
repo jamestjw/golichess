@@ -77,8 +77,14 @@ func (m *Matchmaker) filtered(user, aspect string) bool {
 	return m.now().Before(m.filters[filterKey{strings.ToLower(user), aspect}])
 }
 
-func (m *Matchmaker) addFilter(user, aspect string, d time.Duration) {
-	m.filters[filterKey{strings.ToLower(user), aspect}] = m.now().Add(d)
+func (m *Matchmaker) addFilter(user, aspect string, d time.Duration, reason string) {
+	until := m.now().Add(d)
+	m.filters[filterKey{strings.ToLower(user), aspect}] = until
+	args := []any{"opponent", user, "reason", reason, "until", until.Format(time.DateTime)}
+	if aspect != "" {
+		args = append(args, "only_for", aspect)
+	}
+	slog.Info("not challenging bot", args...)
 }
 
 func (m *Matchmaker) nextChallengeTime() time.Time {
@@ -137,8 +143,7 @@ func (m *Matchmaker) Declined(c *Challenge) {
 			aspect = "standard"
 		}
 	}
-	m.addFilter(opponent, aspect, declineFilterTime)
-	slog.Info("not challenging this bot again today", "opponent", opponent, "aspect", aspect)
+	m.addFilter(opponent, aspect, declineFilterTime, "declined: "+c.DeclineReasonKey)
 }
 
 // Tick creates a challenge when the bot has been idle long enough. busy is
@@ -250,8 +255,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 
 	opponent := m.pick(suitable, speed, lo, hi)
 	if blocking, err := m.li.IsBlocking(ctx, opponent.Username); err == nil && blocking {
-		slog.Info("skipping a bot you block on Lichess", "opponent", opponent.Username)
-		m.addFilter(opponent.Username, "", 10*365*24*time.Hour)
+		m.addFilter(opponent.Username, "", 10*365*24*time.Hour, "you block this bot on Lichess")
 		return
 	}
 
@@ -271,13 +275,13 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		m.rateLimitedUntil = m.now().Add(refused.RateLimitWait)
 		slog.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused) && refused.DailyLimit():
-		m.addFilter(opponent.Username, "", refused.RateLimitWait)
+		m.addFilter(opponent.Username, "", refused.RateLimitWait, "bot reached its daily limit of games against bots")
 	case errors.As(err, &refused) && refused.Status == 429:
 		m.backoff = min(max(2*m.backoff, minRateLimitBackoff), maxRateLimitBackoff)
 		m.rateLimitedUntil = m.now().Add(m.backoff)
 		slog.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused):
-		m.addFilter(opponent.Username, "", declineFilterTime)
+		m.addFilter(opponent.Username, "", declineFilterTime, fmt.Sprintf("challenge refused with HTTP %d", refused.Status))
 		m.history.refused(opponent.Username, fmt.Sprintf("refused with HTTP %d", refused.Status), m.now())
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)

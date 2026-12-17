@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -90,10 +91,12 @@ func (h *opponentHistory) refused(name, reason string, now time.Time) {
 	r.Refused++
 	r.Streak++
 	r.LastRefusal = reason
-	if r.Streak >= refusalsBeforeSkip {
+	if r.Streak < refusalsBeforeSkip {
+		slog.Info("bot refused a challenge", "opponent", name, "reason", reason, "refusals_in_a_row", r.Streak, "skipped_after", refusalsBeforeSkip)
+	} else {
 		skip := min(firstSkip<<min(r.Streak-refusalsBeforeSkip, 4), maxSkip)
 		r.SkipUntil = now.Add(skip)
-		slog.Info("not challenging this bot for a while after repeated refusals", "opponent", name, "refusals_in_a_row", r.Streak, "until", r.SkipUntil.Format(time.DateTime))
+		slog.Info("not challenging bot", "opponent", name, "reason", fmt.Sprintf("%d refusals in a row, last %s", r.Streak, reason), "until", r.SkipUntil.Format(time.DateTime))
 	}
 	h.save()
 }
