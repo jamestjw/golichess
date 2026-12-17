@@ -267,3 +267,25 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 		t.Fatalf("record after an accepted challenge = %+v", r)
 	}
 }
+
+func TestMatchmakingSkipsBotsThatDoNotPlayBots(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	ctx := context.Background()
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	m.Declined(&Challenge{
+		ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: "noBot",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	*clock = clock.Add(80 * 24 * time.Hour)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatal("challenged a bot that does not play bots")
+	}
+	*clock = clock.Add(11 * 24 * time.Hour)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatal("skip did not end after 90 days")
+	}
+}

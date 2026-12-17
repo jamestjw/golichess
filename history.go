@@ -101,6 +101,16 @@ func (h *opponentHistory) refused(name, reason string, now time.Time) {
 	h.save()
 }
 
+func (h *opponentHistory) block(name, reason string, now time.Time) {
+	r := h.record(name)
+	r.Refused++
+	r.Streak++
+	r.LastRefusal = reason
+	r.SkipUntil = now.Add(maxSkip)
+	slog.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
+	h.save()
+}
+
 func (h *opponentHistory) save() {
 	if h.path == "" {
 		return

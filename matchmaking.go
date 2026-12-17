@@ -125,7 +125,10 @@ func (m *Matchmaker) Declined(c *Challenge) {
 	slog.Info("challenge declined", "opponent", opponent, "reason", c.DeclineReasonKey)
 	if m.challengeID == c.ID {
 		m.challengeID = ""
-		if !informativeDecline(c.DeclineReasonKey) {
+		switch {
+		case strings.EqualFold(c.DeclineReasonKey, "noBot"):
+			m.history.block(opponent, "declined: does not play bots", m.now())
+		case !informativeDecline(c.DeclineReasonKey):
 			m.history.refused(opponent, "declined: "+c.DeclineReasonKey, m.now())
 		}
 	}
