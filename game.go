@@ -604,13 +604,15 @@ func (g *Game) react(ctx context.Context, c ChatLine) {
 	fromSelf := strings.EqualFold(c.Username, g.bot.profile.Username)
 	switch {
 	case cmd == "help" || cmd == "commands":
-		g.say(ctx, c.Room, "Supported commands: !wait (wait a minute for my first move), !name, !eval, !queue")
+		g.say(ctx, c.Room, "Supported commands: !wait (wait a minute for my first move), !name, !version, !eval, !queue")
 	case cmd == "wait" && g.abortable():
 		g.abortAt = time.Now().Add(time.Minute)
 		g.terminateAt = time.Now().Add(2 * time.Minute)
 		g.say(ctx, c.Room, "Waiting 60 seconds...")
 	case cmd == "name":
 		g.say(ctx, c.Room, fmt.Sprintf("%s running %s (golichess)", g.me.DisplayName(), g.engine.Name()))
+	case cmd == "version":
+		g.say(ctx, c.Room, versionLine(g.engine.Name()))
 	case strings.HasPrefix(cmd, "eval") && (fromSelf || c.Room == "spectator"):
 		g.say(ctx, c.Room, strings.Join(g.stats(g.engine.LastInfo()), ", "))
 	case strings.HasPrefix(cmd, "eval"):
