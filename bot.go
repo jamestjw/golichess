@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	eventStreamIdle   = 30 * time.Second
+	pendingTTL        = time.Minute
+	onlineCheckPeriod = time.Hour
+)
+
+type event struct {
+	Type      string     `json:"type"`
+	Challenge *Challenge `json:"challenge"`
+	Game      *struct {
+		ID     string `json:"id"`
+		GameID string `json:"gameId"`
+		Speed  string `json:"speed"`
+	} `json:"game"`
+}
+
+type Bot struct {
+	cfg     *Config
+	li      *Client
+	profile *Profile
+
+	mu      sync.Mutex
+	queue   []*Challenge
+	games   map[string]bool
+	pending map[string]time.Time
+
+	done chan string
+	wg   sync.WaitGroup
+}
+
+func NewBot(cfg *Config, li *Client, profile *Profile) *Bot {
+	return &Bot{
+		cfg:     cfg,
+		li:      li,
+		profile: profile,
+		games:   map[string]bool{},
+		pending: map[string]time.Time{},
+		done:    make(chan string),
+	}
+}
+
+func (b *Bot) QueuedChallengers() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	names := make([]string, 0, len(b.queue))
+	for _, c := range b.queue {
+		names = append(names, c.challenger().Name)
+	}
+	return names
+}
+
+// Run handles lichess events until ctx is cancelled, then waits for the games
+// to end. Games use gameCtx so they can outlive ctx.
+func (b *Bot) Run(ctx, gameCtx context.Context) {
+	events := make(chan event)
+	reconnect := make(chan struct{}, 1)
+	go b.watchEvents(ctx, events, reconnect)
+
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	lastOnlineCheck := time.Now()
+
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			break loop
+		case ev := <-events:
+			b.handleEvent(ctx, gameCtx, ev)
+		case id := <-b.done:
+			b.mu.Lock()
+			delete(b.games, id)
+			b.mu.Unlock()
+			b.logSlots("freed", id)
+		case <-tick.C:
+			b.expirePending()
+			if time.Since(lastOnlineCheck) > onlineCheckPeriod {
+				lastOnlineCheck = time.Now()
+				if online, err := b.li.IsOnline(ctx, b.profile.ID); err == nil && !online {
+					slog.Warn("lichess reports the bot offline, reconnecting event stream")
+					select {
+					case reconnect <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+		b.acceptChallenges(ctx)
+	}
+
+	b.mu.Lock()
+	n := len(b.games)
+	b.mu.Unlock()
+	if n > 0 {
+		if gameCtx.Err() == nil {
+			slog.Info("waiting for games to finish; press Ctrl-C again to quit now", "games", n)
+		}
+		go func() {
+			for range b.done {
+			}
+		}()
+		b.wg.Wait()
+	}
+}
+
+func (b *Bot) watchEvents(ctx context.Context, out chan<- event, reconnect <-chan struct{}) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		sctx, cancel := context.WithCancel(ctx)
+		lines, errc := b.li.streamLines(sctx, eventStreamIdle, epEventStream)
+		connected := time.Now()
+		slog.Info("connected to event stream")
+	read:
+		for {
+			select {
+			case <-reconnect:
+				cancel()
+			case line, ok := <-lines:
+				if !ok {
+					break read
+				}
+				if len(line) == 0 {
+					continue
+				}
+				var ev event
+				if err := json.Unmarshal(line, &ev); err != nil {
+					slog.Warn("bad event", "line", string(line), "err", err)
+					continue
+				}
+				select {
+				case out <- ev:
+				case <-ctx.Done():
+				}
+			}
+		}
+		cancel()
+		err := <-errc
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(connected) > time.Minute {
+			backoff = time.Second
+		}
+		slog.Warn("event stream closed, reconnecting", "err", err, "in", backoff)
+		if !sleepCtx(ctx, backoff) {
+			return
+		}
+		backoff = min(backoff*2, time.Minute)
+	}
+}
+
+func (b *Bot) handleEvent(ctx, gameCtx context.Context, ev event) {
+	slog.Debug("event", "type", ev.Type)
+	switch ev.Type {
+	case "challenge":
+		if ev.Challenge != nil {
+			b.handleChallenge(ctx, ev.Challenge)
+		}
+	case "challengeCanceled", "challengeDeclined":
+		if ev.Challenge != nil {
+			b.mu.Lock()
+			delete(b.pending, ev.Challenge.ID)
+			for i, c := range b.queue {
+				if c.ID == ev.Challenge.ID {
+					b.queue = append(b.queue[:i], b.queue[i+1:]...)
+					break
+				}
+			}
+			b.mu.Unlock()
+		}
+	case "gameStart":
+		if ev.Game != nil {
+			id := ev.Game.GameID
+			if id == "" {
+				id = ev.Game.ID
+			}
+			b.startGame(gameCtx, id, ev.Game.Speed)
+		}
+	}
+}
+
+func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
+	if strings.EqualFold(c.challenger().ID, b.profile.ID) {
+		return
+	}
+	slog.Info("challenge received", "challenge", c.String())
+
+	games := 0
+	if b.cfg.Challenge.MaxSimultaneousGamesPerUser > 0 {
+		ongoing, _ := b.li.OngoingGames(ctx)
+		for _, g := range ongoing {
+			if strings.EqualFold(g.Opponent.ID, c.challenger().ID) {
+				games++
+			}
+		}
+		b.mu.Lock()
+		for _, q := range b.queue {
+			if strings.EqualFold(q.challenger().ID, c.challenger().ID) {
+				games++
+			}
+		}
+		b.mu.Unlock()
+	}
+
+	if reason := c.declineReason(b.cfg.Challenge, b.profile, games); reason != "" {
+		slog.Info("declining challenge", "id", c.ID, "reason", reason)
+		if err := b.li.DeclineChallenge(ctx, c.ID, reason); err != nil {
+			slog.Warn("decline failed", "id", c.ID, "err", err)
+		}
+		return
+	}
+	b.mu.Lock()
+	b.queue = append(b.queue, c)
+	sortChallenges(b.queue, b.cfg.Challenge)
+	b.mu.Unlock()
+}
+
+func (b *Bot) busy() int {
+	return len(b.games) + len(b.pending)
+}
+
+func (b *Bot) acceptChallenges(ctx context.Context) {
+	for ctx.Err() == nil {
+		b.mu.Lock()
+		if b.busy() >= b.cfg.Challenge.Concurrency || len(b.queue) == 0 {
+			b.mu.Unlock()
+			return
+		}
+		c := b.queue[0]
+		b.queue = b.queue[1:]
+		b.mu.Unlock()
+
+		slog.Info("accepting challenge", "challenge", c.String())
+		err := b.li.AcceptChallenge(ctx, c.ID)
+		switch {
+		case err == nil:
+			b.mu.Lock()
+			b.pending[c.ID] = time.Now()
+			b.mu.Unlock()
+			b.logSlots("queued", c.ID)
+		case isStatus(err, 404):
+			slog.Info("challenge no longer exists", "id", c.ID)
+		default:
+			slog.Warn("accept failed", "id", c.ID, "err", err)
+		}
+	}
+}
+
+func (b *Bot) expirePending() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, at := range b.pending {
+		if time.Since(at) > pendingTTL {
+			slog.Warn("accepted challenge never started", "id", id)
+			delete(b.pending, id)
+		}
+	}
+}
+
+func (b *Bot) startGame(ctx context.Context, id, speed string) {
+	b.mu.Lock()
+	delete(b.pending, id)
+	if b.games[id] {
+		b.mu.Unlock()
+		return
+	}
+	if speed == "correspondence" {
+		b.mu.Unlock()
+		slog.Warn("correspondence games are not supported, ignoring", "game", id)
+		return
+	}
+	b.games[id] = true
+	b.mu.Unlock()
+	b.logSlots("used", id)
+
+	b.wg.Go(func() {
+		b.runGame(ctx, id)
+		b.done <- id
+	})
+}
+
+func (b *Bot) runGame(ctx context.Context, id string) {
+	log := slog.With("game", id)
+	start := time.Now()
+	backoff := time.Second
+	for {
+		err := b.playGame(ctx, id, log)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		log.Error("game error", "err", err)
+		if time.Since(start) > 10*time.Minute || !b.li.IsGameOngoing(ctx, id) {
+			return
+		}
+		log.Info("retrying game", "in", backoff)
+		if !sleepCtx(ctx, backoff) {
+			return
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+func (b *Bot) logSlots(change, id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	slog.Info("game slot "+change, "id", id, "busy", b.busy(), "max", b.cfg.Challenge.Concurrency)
+}
+
+var errExitGame = errors.New("left game")

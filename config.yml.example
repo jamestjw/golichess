@@ -1,0 +1,71 @@
+token: "xxxxxxxxxxxxxxxxxxxxxx"    # Lichess API token with the bot:play scope. LICHESS_BOT_TOKEN overrides it.
+url: "https://lichess.org/"
+
+engine:
+  path: "./engines/stockfish"      # UCI engine binary.
+  args: []                         # Command line arguments for the engine.
+  working_dir: ""                  # Directory the engine runs in. Empty means the current directory.
+  debug: false                     # Log every line exchanged with the engine (needs -v).
+  silence_stderr: false
+  ponder: true                     # Think on the opponent's time.
+
+  uci_options:                     # Sent with setoption. Options the engine doesn't declare are skipped.
+    Threads: 4
+    Hash: 512
+    Move Overhead: 100
+#   SyzygyPath: "./syzygy/"
+#   UCI_ShowWDL: true
+
+  go_commands:                     # Extra limits added to every go command. 0 means unset.
+    depth: 0
+    nodes: 0
+    movetime: 0                    # Milliseconds. Caps the time per move.
+
+  draw_or_resign:
+    resign_enabled: false
+    resign_score: -1000            # Resign when the score is at or below this (centipawns)...
+    resign_moves: 3                # ...for this many consecutive moves.
+    offer_draw_enabled: true       # Offer or accept a draw when |score| is at or below offer_draw_score...
+    offer_draw_score: 0
+    offer_draw_moves: 10           # ...for this many consecutive moves.
+
+abort_time: 30                     # Abort a game after this many seconds without a first move.
+fake_think_time: false             # Spend a little extra time per move to look human.
+rate_limiting_delay: 0             # Milliseconds to wait after each move.
+move_overhead: 2000                # Milliseconds subtracted from the clock before calling the engine.
+max_takebacks_accepted: 0
+quit_after_all_games_finish: false # On Ctrl-C, finish running games first (Ctrl-C again to quit now).
+
+challenge:                         # Only standard chess with a real-time clock is accepted.
+  concurrency: 1                   # Games played at the same time.
+  sort_by: "best"                  # "best" (highest rated first) or "first".
+  preference: "none"               # "none", "human" or "bot".
+  accept_bot: true
+  only_bot: false
+  max_increment: 20                # Seconds.
+  min_increment: 0
+  max_base: 1800                   # Seconds.
+  min_base: 0
+  time_controls:
+    - bullet
+    - blitz
+    - rapid
+    - classical
+  modes:
+    - casual
+    - rated
+# block_list:
+#   - user1
+# allow_list:                      # When set, only these users can challenge the bot.
+#   - user2
+# min_rating: 0
+# max_rating: 4000
+# rating_difference: 300           # Max difference from the bot's rating in that time control.
+  bullet_requires_increment: false
+  max_simultaneous_games_per_user: 5
+
+greeting:                          # {me} and {opponent} are replaced. Leave empty to stay quiet.
+  hello: "Hi! I'm {me}. Good luck! Type !help for a list of commands I can respond to."
+  goodbye: "Good game!"
+  hello_spectators: "Hi! I'm {me}. Type !help for a list of commands I can respond to."
+  goodbye_spectators: "Thanks for watching!"
