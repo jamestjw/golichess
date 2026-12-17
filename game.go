@@ -566,8 +566,9 @@ func (g *Game) greet(ctx context.Context) {
 		return
 	}
 	g.greeted = true
-	g.say(ctx, "player", g.expand(g.cfg.Greeting.Hello))
-	g.say(ctx, "spectator", g.expand(g.cfg.Greeting.HelloSpectators))
+	version := versionLine(g.engine.Name())
+	g.say(ctx, "player", version)
+	g.say(ctx, "spectator", version)
 }
 
 func (g *Game) finish(ctx context.Context) {

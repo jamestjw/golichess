@@ -64,10 +64,8 @@ challenge:                         # Only standard chess with a real-time clock 
   bullet_requires_increment: false
   max_simultaneous_games_per_user: 5
 
-greeting:                          # {me} and {opponent} are replaced. Leave empty to stay quiet.
-  hello: "Hi! I'm {me}. Good luck! Type !help for a list of commands I can respond to."
+greeting:                          # Sent when a game ends. {me} and {opponent} are replaced. Leave empty to stay quiet.
   goodbye: "Good game!"
-  hello_spectators: "Hi! I'm {me}. Type !help for a list of commands I can respond to."
   goodbye_spectators: "Thanks for watching!"
 
 matchmaking:                       # Challenge other bots when idle. Standard chess with a real-time clock only.

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -182,7 +183,7 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	cfg.Engine.Path = sf
 	cfg.Engine.Ponder = true
 	cfg.Engine.UCIOptions = map[string]any{"Threads": 1, "Hash": 16}
-	cfg.Greeting.Hello = "Hi {opponent}, I'm {me}{junk}"
+	cfg.Greeting.Goodbye = "Bye {opponent}, from {me}{junk}"
 
 	li, _ := NewClient(cfg.URL, cfg.Token)
 	if err := li.CheckToken(ctx); err != nil {
@@ -217,7 +218,7 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	if f.declined["c2"] != "standard" {
 		t.Errorf("atomic challenge decline reason = %q", f.declined["c2"])
 	}
-	if len(f.chats) == 0 || f.chats[0] != "player: Hi Opp, I'm TestBot" {
+	if len(f.chats) == 0 || !strings.HasPrefix(f.chats[0], "player: engine ") || !slices.Contains(f.chats, "player: Bye Opp, from TestBot") {
 		t.Errorf("chats = %q", f.chats)
 	}
 }

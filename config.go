@@ -90,9 +90,7 @@ type ChallengeConfig struct {
 }
 
 type GreetingConfig struct {
-	Hello             string `yaml:"hello"`
 	Goodbye           string `yaml:"goodbye"`
-	HelloSpectators   string `yaml:"hello_spectators"`
 	GoodbyeSpectators string `yaml:"goodbye_spectators"`
 }
 

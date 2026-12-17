@@ -57,7 +57,7 @@ Press Ctrl-C a second time to quit at once.
 
 - `engine`: the engine binary, its UCI options, pondering, extra `go` limits, and the resign and draw rules.
 - `challenge`: the challenges that the bot accepts, and the number of games that it plays at the same time.
-- `greeting`: the chat messages that the bot sends at the start and the end of each game.
+- `greeting`: the chat messages that the bot sends at the end of each game.
 - `matchmaking`: when the bot challenges other bots, and which clocks, modes, and opponent ratings it uses.
 
 ## What the bot does
@@ -77,6 +77,7 @@ Press Ctrl-C a second time to quit at once.
 - It pauses matchmaking for the time that Lichess gives when the bot reaches its daily limit of games against bots.
 - It pauses matchmaking, for 5 minutes and then up to an hour, when Lichess rate limits the bot's challenges.
 - It stops challenging a bot for 7 days after 3 refusals in a row, and doubles that each further refusal, up to 90 days. A refusal is a challenge that is declined without a time-control, mode, or variant reason, left unanswered, or rejected by Lichess. An accepted challenge clears the count. A bot that declines because it doesn't play bots is skipped for 90 days straight away. Set `matchmaking.history_file` to keep this record across restarts.
+- It posts the `!version` line in the player and spectator chats when a game starts.
 - It answers the chat commands `!help`, `!wait`, `!name`, `!version`, `!eval`, and `!queue`. `!version` gives the golichess commit and its date, the engine name, and the `BOT_RELEASE` environment variable when it is set, such as `BOT_RELEASE="MyBot 1.2 (built 2026-12-17)"`.
 - It reconnects when Lichess drops a stream, and it waits out Lichess rate limits.
 
