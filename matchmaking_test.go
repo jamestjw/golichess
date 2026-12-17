@@ -168,6 +168,42 @@ func TestMatchmakingStopsAtDailyLimit(t *testing.T) {
 	}
 }
 
+func TestMatchmakingBacksOffWhenRateLimited(t *testing.T) {
+	f := &fakeMatchServer{reply: func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprint(w, `{"error":"Too many requests. Try again later."}`)
+	}}
+	m, clock := newTestMatchmaker(t, f, "none")
+	ctx := context.Background()
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	*clock = clock.Add(4 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("got %d challenges within the first backoff, want 1", f.count())
+	}
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatalf("got %d challenges after the first backoff, want 2", f.count())
+	}
+	*clock = clock.Add(9 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 2 {
+		t.Fatal("backoff did not double")
+	}
+	f.reply = nil
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 3 {
+		t.Fatalf("got %d challenges after the second backoff, want 3", f.count())
+	}
+	if m.backoff != 0 {
+		t.Fatal("backoff not reset after a successful challenge")
+	}
+}
+
 func TestMatchmakingWaitsForGames(t *testing.T) {
 	f := &fakeMatchServer{}
 	m, clock := newTestMatchmaker(t, f, "none")

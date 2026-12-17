@@ -17,6 +17,8 @@ const (
 	maxWaitDuringGames   = 10 * time.Minute
 	declineFilterTime    = 24 * time.Hour
 	profileRefresh       = 5 * time.Minute
+	minRateLimitBackoff  = 5 * time.Minute
+	maxRateLimitBackoff  = time.Hour
 )
 
 type filterKey struct {
@@ -37,6 +39,7 @@ type Matchmaker struct {
 	lastGameEnded    time.Time
 	lastProfile      time.Time
 	rateLimitedUntil time.Time
+	backoff          time.Duration
 	filters          map[filterKey]time.Time
 }
 
@@ -238,6 +241,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	id, err := m.li.CreateChallenge(ctx, opponent.Username, rated, base, inc)
 	if err == nil {
 		m.challengeID = id
+		m.backoff = 0
 		return
 	}
 	slog.Warn("could not create challenge", "opponent", opponent.Username, "err", err)
@@ -249,6 +253,10 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		slog.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused) && refused.DailyLimit():
 		m.addFilter(opponent.Username, "", refused.RateLimitWait)
+	case errors.As(err, &refused) && refused.Status == 429:
+		m.backoff = min(max(2*m.backoff, minRateLimitBackoff), maxRateLimitBackoff)
+		m.rateLimitedUntil = m.now().Add(m.backoff)
+		slog.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused):
 		m.addFilter(opponent.Username, "", declineFilterTime)
 	case errors.As(err, &limited):
