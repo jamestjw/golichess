@@ -13,7 +13,6 @@ import (
 func main() {
 	configPath := flag.String("config", "config.yml", "path to the config file")
 	verbose := flag.Bool("v", false, "debug logging")
-	upgrade := flag.Bool("u", false, "upgrade the account to a BOT account")
 	flag.Parse()
 
 	level := slog.LevelInfo
@@ -22,13 +21,13 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
-	if err := run(*configPath, *upgrade); err != nil {
+	if err := run(*configPath); err != nil {
 		slog.Error(err.Error())
 		os.Exit(1)
 	}
 }
 
-func run(configPath string, upgrade bool) error {
+func run(configPath string) error {
 	cfg, err := LoadConfig(configPath)
 	if err != nil {
 		return err
@@ -52,9 +51,7 @@ func run(configPath string, upgrade bool) error {
 		return fmt.Errorf("get profile: %w", err)
 	}
 	if profile.Title != "BOT" {
-		if !upgrade {
-			return fmt.Errorf("%s is not a BOT account; run with -u to upgrade it (this cannot be undone)", profile.Username)
-		}
+		slog.Info("upgrading to BOT account", "user", profile.Username)
 		if err := li.UpgradeToBot(ctx); err != nil {
 			return fmt.Errorf("upgrade to BOT account: %w", err)
 		}

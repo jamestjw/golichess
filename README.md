@@ -36,7 +36,7 @@ To start the bot:
 
 	The log shows `connected to event stream` when the bot is ready for challenges.
 
-If the account is not a BOT account yet, add the `-u` flag the first time you start the bot. The upgrade is permanent. Lichess refuses the upgrade for an account that has played a game.
+If the account is not a BOT account yet, the bot upgrades it when it starts. The upgrade is permanent. Lichess refuses the upgrade for an account that has played a game.
 
 ## Stop the bot
 
@@ -50,7 +50,6 @@ Press Ctrl-C a second time to quit at once.
 | --- | --- | --- |
 | `-config` | `config.yml` | The path to the config file. |
 | `-v` | off | Log at debug level. Set `engine.debug: true` to also log each line sent to and from the engine. |
-| `-u` | off | Upgrade the account to a BOT account. |
 
 ## Configuration
 
