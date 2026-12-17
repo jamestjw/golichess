@@ -1,42 +1,94 @@
 # golichess
 
-Connects a UCI engine to a Lichess BOT account. A slimmed-down Go port of
-[lichess-bot](https://github.com/lichess-bot-devs/lichess-bot): standard chess only.
+golichess plays games on Lichess with your UCI chess engine. It logs in to a Lichess BOT account, accepts the challenges that match your config, and sends each move that your engine picks.
 
-## Run
+golichess is a smaller Go port of [the Python lichess-bot project](https://github.com/lichess-bot-devs/lichess-bot). It plays standard chess only.
+
+## Run the bot
+
+You need:
+
+- Go 1.25 or later.
+- A UCI engine binary, such as Stockfish.
+- A Lichess API token with the `bot:play` scope. You can [create the token on Lichess](https://lichess.org/account/oauth/token/create?scopes[]=bot:play).
+
+To start the bot:
+
+1. Build the binary.
+
+	```sh
+	go build .
+	```
+
+2. Copy the example config.
+
+	```sh
+	cp config.yml.example config.yml
+	```
+
+3. In `config.yml`, set `token` to your token and `engine.path` to your engine binary. To keep the token out of the file, set the `LICHESS_BOT_TOKEN` environment variable instead.
+
+4. Start the bot.
+
+	```sh
+	./golichess -config config.yml
+	```
+
+	The log shows `connected to event stream` when the bot is ready for challenges.
+
+If the account is not a BOT account yet, add the `-u` flag the first time you start the bot. The upgrade is permanent. Lichess refuses the upgrade for an account that has played a game.
+
+## Stop the bot
+
+Press Ctrl-C once to stop accepting challenges. The bot then leaves its running games. If `quit_after_all_games_finish` is `true`, the bot finishes its running games first.
+
+Press Ctrl-C a second time to quit at once.
+
+## Command-line flags
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `-config` | `config.yml` | The path to the config file. |
+| `-v` | off | Log at debug level. Set `engine.debug: true` to also log each line sent to and from the engine. |
+| `-u` | off | Upgrade the account to a BOT account. |
+
+## Configuration
+
+`config.yml.example` lists every setting, with a comment that says what the setting does. The settings are in these groups:
+
+- `engine`: the engine binary, its UCI options, pondering, extra `go` limits, and the resign and draw rules.
+- `challenge`: the challenges that the bot accepts, and the number of games that it plays at the same time.
+- `greeting`: the chat messages that the bot sends at the start and the end of each game.
+
+## What the bot does
+
+- It declines a challenge that fails the `challenge` rules, and it sends Lichess the reason.
+- It queues accepted challenges until it has a free game slot. `challenge.concurrency` sets the number of slots.
+- It starts one engine process for each game.
+- It gives the engine the real clock times, minus `move_overhead` milliseconds.
+- It gives the engine 10 seconds for the bot's first move.
+- It ponders on the opponent's time when `engine.ponder` is `true`.
+- It resigns when the engine score is at or below `resign_score` for `resign_moves` moves in a row. `resign_enabled` turns this on.
+- It offers or accepts a draw when the engine score is within `offer_draw_score` of zero for `offer_draw_moves` moves in a row. `offer_draw_enabled` turns this on.
+- It answers takeback requests, and it accepts up to `max_takebacks_accepted` of them.
+- It aborts a game when nobody moves for `abort_time` seconds before each side has made a move.
+- It answers the chat commands `!help`, `!wait`, `!name`, `!eval`, and `!queue`.
+- It reconnects when Lichess drops a stream, and it waits out Lichess rate limits.
+
+## Features left out of the port
+
+golichess does not support these features of the Python lichess-bot:
+
+- Chess variants and correspondence games.
+- Polyglot opening books, online opening books, and endgame tablebases.
+- Matchmaking, which sends challenges to other bots.
+- PGN game records.
+- XBoard engines and homemade Python engines.
+
+## Run the tests
 
 ```sh
-go build .
-cp config.yml.example config.yml   # set token and engine.path
-./golichess -config config.yml   # add -v for debug logs
+go test ./...
 ```
 
-On a fresh account, `-u` upgrades it to a BOT account. Lichess only allows this
-for accounts that have not played any games, and it cannot be undone.
-
-Ctrl-C stops accepting challenges and leaves running games, or waits for them
-when `quit_after_all_games_finish` is set. Press it again to quit now.
-
-## What it does
-
-- Accepts or declines incoming challenges using the `challenge` config, and
-  queues accepted challenges up to `concurrency` games at a time.
-- Runs one engine process per game. It uses the real clock (`wtime`/`btime`/`winc`/`binc`),
-  takes 10s for each side's first move, and ponders with `ponderhit` when enabled.
-- Resigns and offers or accepts draws based on engine scores, answers takebacks,
-  aborts inactive games, and sends greetings.
-- Answers the chat commands `!help`, `!wait`, `!name`, `!eval` and `!queue`.
-- Reconnects dropped event and game streams, retries failed lichess requests, and
-  honours rate limits.
-
-Left out of the Python version: variants, correspondence games, polyglot books,
-online books and tablebases, matchmaking, PGN records, XBoard and homemade engines.
-
-## Test
-
-`go test ./...` plays a short game against a fake Lichess server, with Stockfish
-on both sides. It is skipped when `stockfish` is not on `PATH`.
-
-## License
-
-AGPL-3.0, the same as the lichess-bot project it is ported from.
+The test plays a short game against a fake Lichess server, with Stockfish on both sides. Go skips the test when `stockfish` is not on your `PATH`.
