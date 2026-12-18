@@ -34,6 +34,8 @@ type MatchmakingConfig struct {
 	OpponentMinRating         int      `yaml:"opponent_min_rating"`
 	OpponentMaxRating         int      `yaml:"opponent_max_rating"`
 	OpponentRatingDifference  *int     `yaml:"opponent_rating_difference"`
+	OpponentRatingBelow       *int     `yaml:"opponent_rating_below"`
+	OpponentRatingAbove       *int     `yaml:"opponent_rating_above"`
 	RatingPreference          string   `yaml:"rating_preference"`
 	ChallengeFilter           string   `yaml:"challenge_filter"`
 	BlockList                 []string `yaml:"block_list"`
@@ -209,6 +211,15 @@ func (m *MatchmakingConfig) validate() []error {
 	}
 	if m.OpponentMinRating > m.OpponentMaxRating {
 		errs = append(errs, errors.New("matchmaking.opponent_min_rating is above opponent_max_rating"))
+	}
+	for name, v := range map[string]*int{
+		"opponent_rating_difference": m.OpponentRatingDifference,
+		"opponent_rating_below":      m.OpponentRatingBelow,
+		"opponent_rating_above":      m.OpponentRatingAbove,
+	} {
+		if v != nil && *v < 0 {
+			errs = append(errs, fmt.Errorf("matchmaking.%s must not be negative", name))
+		}
 	}
 	return errs
 }

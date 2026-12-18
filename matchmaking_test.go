@@ -289,3 +289,24 @@ func TestMatchmakingSkipsBotsThatDoNotPlayBots(t *testing.T) {
 		t.Fatal("skip did not end after 90 days")
 	}
 }
+
+func TestMatchmakingRatingRange(t *testing.T) {
+	m, _ := newTestMatchmaker(t, &fakeMatchServer{}, "none")
+	below, above := 300, 800
+	for _, tc := range []struct {
+		name           string
+		below, above   *int
+		speed          string
+		wantLo, wantHi int
+	}{
+		{"difference only", nil, nil, "blitz", 1400, 1600},
+		{"above overrides", nil, &above, "blitz", 1400, 2300},
+		{"both sides", &below, &above, "blitz", 1200, 2300},
+		{"no rating at that speed", &below, &above, "bullet", 600, 4000},
+	} {
+		m.cfg.OpponentRatingBelow, m.cfg.OpponentRatingAbove = tc.below, tc.above
+		if lo, hi := m.ratingRange(tc.speed); lo != tc.wantLo || hi != tc.wantHi {
+			t.Errorf("%s: range = %d-%d, want %d-%d", tc.name, lo, hi, tc.wantLo, tc.wantHi)
+		}
+	}
+}

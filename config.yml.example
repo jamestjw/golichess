@@ -82,6 +82,8 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
   opponent_min_rating: 600
   opponent_max_rating: 4000
 # opponent_rating_difference: 300  # Max difference from the bot's rating. Replaces the min and max ratings when set.
+# opponent_rating_below: 300       # Max points below the bot's rating. Overrides opponent_rating_difference on that side.
+# opponent_rating_above: 800       # Max points above the bot's rating. Overrides opponent_rating_difference on that side.
   rating_preference: "none"        # "none", "high" (favour stronger bots) or "low" (favour weaker bots).
   challenge_filter: "none"         # After a decline: "none", "coarse" (skip that bot for a day) or
                                    # "fine" (prefer other bots for the declined speed or mode for a day).

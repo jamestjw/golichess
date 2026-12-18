@@ -224,12 +224,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	}
 	speed := gameCategory(base, inc)
 
-	lo, hi := m.cfg.OpponentMinRating, m.cfg.OpponentMaxRating
-	if d := m.cfg.OpponentRatingDifference; d != nil {
-		if r := m.profile.Perfs[speed].Rating; r > 0 {
-			lo, hi = r-*d, r+*d
-		}
-	}
+	lo, hi := m.ratingRange(speed)
 	slog.Info("looking for a bot to challenge", "speed", speed, "mode", mode, "min_rating", lo, "max_rating", hi)
 
 	bots, err := m.li.OnlineBots(ctx)
@@ -289,6 +284,24 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)
 	}
+}
+
+func (m *Matchmaker) ratingRange(speed string) (lo, hi int) {
+	lo, hi = m.cfg.OpponentMinRating, m.cfg.OpponentMaxRating
+	r := m.profile.Perfs[speed].Rating
+	if r <= 0 {
+		return lo, hi
+	}
+	if d := m.cfg.OpponentRatingDifference; d != nil {
+		lo, hi = r-*d, r+*d
+	}
+	if b := m.cfg.OpponentRatingBelow; b != nil {
+		lo = r - *b
+	}
+	if a := m.cfg.OpponentRatingAbove; a != nil {
+		hi = r + *a
+	}
+	return lo, hi
 }
 
 func (m *Matchmaker) pick(bots []OnlineBot, speed string, lo, hi int) OnlineBot {
