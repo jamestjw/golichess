@@ -55,7 +55,7 @@ Press Ctrl-C a second time to quit at once.
 
 `config.yml.example` lists every setting, with a comment that says what the setting does. The settings are in these groups:
 
-- `engine`: the engine binary, its UCI options, pondering, extra `go` limits, and the resign and draw rules.
+- `engine`: the engine binary, its UCI options, pondering, extra `go` limits, the resign and draw rules, and the Polyglot opening books.
 - `challenge`: the challenges that the bot accepts, and the number of games that it plays at the same time.
 - `greeting`: the chat messages that the bot sends at the end of each game.
 - `matchmaking`: when the bot challenges other bots, and which clocks, modes, and opponent ratings it uses.
@@ -65,6 +65,7 @@ Press Ctrl-C a second time to quit at once.
 - It declines a challenge that fails the `challenge` rules, and it sends Lichess the reason.
 - It queues accepted challenges until it has a free game slot. `challenge.concurrency` sets the number of slots.
 - It starts one engine process for each game.
+- It plays a move from the `engine.polyglot` opening books, without asking the engine, for the first `max_depth` moves of each side. It tries the books in order and uses the first one that has the position.
 - It gives the engine the real clock times, minus `move_overhead` milliseconds.
 - It gives the engine 10 seconds for the bot's first move.
 - It ponders on the opponent's time when `engine.ponder` is `true`.
@@ -86,7 +87,7 @@ Press Ctrl-C a second time to quit at once.
 golichess does not support these features of the Python lichess-bot:
 
 - Chess variants and correspondence games.
-- Polyglot opening books, online opening books, and endgame tablebases.
+- Online opening books and endgame tablebases.
 - Matchmaking `overrides` and `online_block_list`.
 - PGN game records.
 - XBoard engines and homemade Python engines.

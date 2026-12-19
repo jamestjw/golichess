@@ -31,6 +31,7 @@ type Bot struct {
 	li      *Client
 	profile *Profile
 	mm      *Matchmaker
+	book    *OpeningBook
 
 	mu      sync.Mutex
 	queue   []*Challenge
@@ -41,8 +42,9 @@ type Bot struct {
 	wg   sync.WaitGroup
 }
 
-func NewBot(cfg *Config, li *Client, profile *Profile) *Bot {
+func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook) *Bot {
 	return &Bot{
+		book:    book,
 		cfg:     cfg,
 		li:      li,
 		profile: profile,

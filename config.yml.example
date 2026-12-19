@@ -29,6 +29,14 @@ engine:
     offer_draw_score: 0
     offer_draw_moves: 10           # ...for this many consecutive moves.
 
+  polyglot:
+    enabled: false
+    books:                         # Polyglot .bin files, tried in order.
+      - "./engines/book.bin"
+    max_depth: 8                   # Use the book for this many moves of each side.
+    selection: "weighted_random"   # "weighted_random", "uniform_random" or "best_move".
+    min_weight: 1                  # Skip book moves with a lower weight.
+
 abort_time: 30                     # Abort a game after this many seconds without a first move.
 fake_think_time: false             # Spend a little extra time per move to look human.
 rate_limiting_delay: 0             # Milliseconds to wait after each move.

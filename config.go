@@ -53,6 +53,15 @@ type EngineConfig struct {
 	UCIOptions    map[string]any `yaml:"uci_options"`
 	GoCommands    GoCommands     `yaml:"go_commands"`
 	DrawOrResign  DrawOrResign   `yaml:"draw_or_resign"`
+	Polyglot      PolyglotConfig `yaml:"polyglot"`
+}
+
+type PolyglotConfig struct {
+	Enabled   bool     `yaml:"enabled"`
+	Books     []string `yaml:"books"`
+	MaxDepth  int      `yaml:"max_depth"`
+	Selection string   `yaml:"selection"`
+	MinWeight int      `yaml:"min_weight"`
 }
 
 type GoCommands struct {
@@ -108,6 +117,11 @@ func defaultConfig() Config {
 				OfferDrawEnabled: true,
 				OfferDrawScore:   0,
 				OfferDrawMoves:   10,
+			},
+			Polyglot: PolyglotConfig{
+				MaxDepth:  8,
+				Selection: "weighted_random",
+				MinWeight: 1,
 			},
 		},
 		Challenge: ChallengeConfig{
@@ -177,6 +191,7 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("challenge.preference must be \"none\", \"human\" or \"bot\", got %q", c.Challenge.Preference))
 	}
 	errs = append(errs, c.Matchmaking.validate()...)
+	errs = append(errs, c.Engine.Polyglot.validate()...)
 	for name := range c.Engine.UCIOptions {
 		switch strings.ToLower(name) {
 		case "ponder", "uci_chess960", "uci_variant", "uci_opponent", "multipv":
@@ -220,6 +235,28 @@ func (m *MatchmakingConfig) validate() []error {
 		if v != nil && *v < 0 {
 			errs = append(errs, fmt.Errorf("matchmaking.%s must not be negative", name))
 		}
+	}
+	return errs
+}
+
+func (p *PolyglotConfig) validate() []error {
+	if !p.Enabled {
+		return nil
+	}
+	var errs []error
+	if len(p.Books) == 0 {
+		errs = append(errs, errors.New("engine.polyglot.books needs at least one book when polyglot is enabled"))
+	}
+	if p.MaxDepth < 1 {
+		errs = append(errs, errors.New("engine.polyglot.max_depth must be at least 1"))
+	}
+	switch p.Selection {
+	case "weighted_random", "uniform_random", "best_move":
+	default:
+		errs = append(errs, fmt.Errorf("engine.polyglot.selection must be \"weighted_random\", \"uniform_random\" or \"best_move\", got %q", p.Selection))
+	}
+	if p.MinWeight < 0 {
+		errs = append(errs, errors.New("engine.polyglot.min_weight must not be negative"))
 	}
 	return errs
 }

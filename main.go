@@ -33,6 +33,11 @@ func run(configPath string) error {
 		return err
 	}
 
+	book, err := LoadOpeningBook(cfg.Engine.Polyglot)
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	gameCtx, stopGames := context.WithCancel(context.Background())
@@ -59,7 +64,7 @@ func run(configPath string) error {
 	}
 
 	slog.Info("starting", "user", profile.Username, "engine", cfg.Engine.Path, "concurrency", cfg.Challenge.Concurrency)
-	NewBot(cfg, li, profile).Run(ctx, gameCtx)
+	NewBot(cfg, li, profile, book).Run(ctx, gameCtx)
 	slog.Info("bye")
 	return nil
 }

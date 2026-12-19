@@ -351,6 +351,13 @@ func (g *Game) shouldLeave(ctx context.Context) bool {
 
 func (g *Game) play(ctx context.Context, received time.Time) error {
 	moves := g.moves()
+	if move, book, ok := g.bot.book.Move(g.full.InitialFen, moves); ok {
+		g.log.Info("book move", "move", move, "book", book)
+		if err := g.engine.StopPondering(ctx); err != nil {
+			return fmt.Errorf("engine: %w", err)
+		}
+		return g.sendMove(ctx, move, false)
+	}
 	g.log.Info("thinking", "move", len(moves)/2+1)
 
 	goArgs, canPonder := g.goArgs(received, len(moves))
@@ -383,10 +390,14 @@ func (g *Game) play(ctx context.Context, received time.Time) error {
 	if offerDraw && g.opponentOffersDraw() {
 		g.log.Info("accepting draw offer")
 	}
-	if err := g.li.Move(ctx, g.id, res.BestMove, offerDraw); err != nil {
+	return g.sendMove(ctx, res.BestMove, offerDraw)
+}
+
+func (g *Game) sendMove(ctx context.Context, move string, offerDraw bool) error {
+	if err := g.li.Move(ctx, g.id, move, offerDraw); err != nil {
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Status < 500 {
-			g.log.Error("lichess rejected move", "move", res.BestMove, "err", err)
+			g.log.Error("lichess rejected move", "move", move, "err", err)
 			return nil
 		}
 		return err
