@@ -111,6 +111,15 @@ func (h *opponentHistory) block(name, reason string, now time.Time) {
 	h.save()
 }
 
+func (h *opponentHistory) pause(name, reason string, until time.Time) {
+	r := h.record(name)
+	if until.After(r.SkipUntil) {
+		r.SkipUntil = until
+	}
+	slog.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
+	h.save()
+}
+
 func (h *opponentHistory) save() {
 	if h.path == "" {
 		return

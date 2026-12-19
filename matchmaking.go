@@ -273,7 +273,11 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		m.rateLimitedUntil = m.now().Add(refused.RateLimitWait)
 		slog.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused) && refused.DailyLimit():
-		m.addFilter(opponent.Username, "", refused.RateLimitWait, "bot reached its daily limit of games against bots")
+		wait := refused.RateLimitWait
+		if wait <= 0 {
+			wait = declineFilterTime
+		}
+		m.history.pause(opponent.Username, "it reached its daily limit of games against bots", m.now().Add(wait))
 	case errors.As(err, &refused) && refused.Status == 429:
 		m.backoff = min(max(2*m.backoff, minRateLimitBackoff), maxRateLimitBackoff)
 		m.rateLimitedUntil = m.now().Add(m.backoff)

@@ -310,3 +310,41 @@ func TestMatchmakingRatingRange(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchmakingRemembersOpponentDailyLimit(t *testing.T) {
+	f := &fakeMatchServer{reply: func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":"Good played 100 games against other bots today","ratelimit":{"key":"bot.vsBot.day","seconds":14258}}`)
+	}}
+	m, clock := newTestMatchmaker(t, f, "none")
+	path := filepath.Join(t.TempDir(), "history.json")
+	m.history = loadHistory(path)
+	ctx := context.Background()
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 || f.targets[0] != "Good" {
+		t.Fatalf("targets = %v, want [Good]", f.targets)
+	}
+
+	restarted := loadHistory(path)
+	until := clock.Add(14258 * time.Second)
+	if !restarted.skipped("Good", until.Add(-time.Second)) || restarted.skipped("Good", until) {
+		t.Fatalf("Good is not skipped until %v after a restart: %+v", until, restarted.Opponents["good"])
+	}
+	if r := restarted.Opponents["good"]; r.Refused != 0 || r.Streak != 0 {
+		t.Fatalf("a daily limit counted as a refusal: %+v", r)
+	}
+
+	f.reply = nil
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("challenged Good during its daily limit: %v", f.targets)
+	}
+	*clock = until
+	m.Tick(ctx, 0)
+	if f.count() != 2 || f.targets[1] != "Good" {
+		t.Fatalf("targets = %v, want Good again after its limit", f.targets)
+	}
+}
