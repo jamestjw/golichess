@@ -365,13 +365,14 @@ type OnlineBot struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	Perfs    map[string]struct {
-		Rating int `json:"rating"`
-		Games  int `json:"games"`
+		Rating int  `json:"rating"`
+		Games  int  `json:"games"`
+		Prov   bool `json:"prov"`
 	} `json:"perfs"`
 }
 
 func (c *Client) OnlineBots(ctx context.Context) ([]OnlineBot, error) {
-	resp, err := c.roundTrip(ctx, c.http, request{method: http.MethodGet, endpoint: epOnlineBots})
+	resp, err := c.roundTrip(ctx, c.http, request{method: http.MethodGet, endpoint: epOnlineBots, query: url.Values{"nb": {"512"}}})
 	if err != nil {
 		return nil, err
 	}

@@ -233,7 +233,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	if m.cfg.ChallengeMode == "random" {
 		modes = []bool{true, false}
 	}
-	var options []matchOption
+	var options, established []matchOption
 	clocks := 0
 	for _, base := range m.cfg.ChallengeInitialTime {
 		for _, inc := range m.cfg.ChallengeIncrement {
@@ -247,8 +247,13 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 					o.mode = "rated"
 				}
 				o.lo, o.hi = m.ratingRange(o.speed)
-				if o.bots = m.suitable(bots, o.speed, o.mode, o.lo, o.hi); len(o.bots) > 0 {
-					options = append(options, o)
+				o.bots = m.suitable(bots, o.speed, o.mode, o.lo, o.hi)
+				if len(o.bots) == 0 {
+					continue
+				}
+				options = append(options, o)
+				if o.bots = notProvisional(o.bots, o.speed); len(o.bots) > 0 {
+					established = append(established, o)
 				}
 			}
 		}
@@ -261,6 +266,9 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		slog.Info("no suitable bots online")
 		m.missed()
 		return
+	}
+	if len(established) > 0 {
+		options = established
 	}
 	o := options[m.rand.IntN(len(options))]
 	base, inc, rated, speed, mode := o.base, o.inc, o.rated, o.speed, o.mode
@@ -313,6 +321,16 @@ type matchOption struct {
 	speed, mode string
 	lo, hi      int
 	bots        []OnlineBot
+}
+
+func notProvisional(bots []OnlineBot, speed string) []OnlineBot {
+	var out []OnlineBot
+	for _, b := range bots {
+		if !b.Perfs[speed].Prov {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func (m *Matchmaker) suitable(bots []OnlineBot, speed, mode string, lo, hi int) []OnlineBot {

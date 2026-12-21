@@ -22,6 +22,7 @@ type fakeMatchServer struct {
 	lookups    int
 	reply      func(w http.ResponseWriter)
 	bots       []string
+	onlineNb   string
 }
 
 func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +32,7 @@ func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/api/bot/online":
 		f.lookups++
+		f.onlineNb = r.URL.Query().Get("nb")
 		bots := f.bots
 		if bots == nil {
 			bots = []string{
@@ -591,5 +593,43 @@ func TestMatchmakingBacksOffWhenNoBotIsSuitable(t *testing.T) {
 	}
 	if f.count() != 0 || f.lookups != 5 {
 		t.Fatalf("listed online bots %d times in 30 minutes with none suitable, want 5", f.lookups)
+	}
+}
+
+func TestMatchmakingAsksForAllOnlineBots(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(context.Background(), 0)
+	if f.onlineNb != "512" {
+		t.Fatalf("listed online bots with nb=%q, want 512", f.onlineNb)
+	}
+}
+
+func TestMatchmakingPrefersBotsActiveAtTheSpeed(t *testing.T) {
+	f := &fakeMatchServer{bots: []string{
+		`{"id":"rusty","username":"Rusty","perfs":{"blitz":{"rating":1500,"games":15,"prov":true}}}`,
+		`{"id":"good","username":"Good","perfs":{"blitz":{"rating":1550,"games":10}}}`,
+	}}
+	m, clock := newTestMatchmaker(t, f, "fine")
+	ctx := context.Background()
+
+	for i := range 5 {
+		*clock = clock.Add(10 * time.Minute)
+		m.Tick(ctx, 0)
+		if f.count() != i+1 || f.targets[i] != "Good" {
+			t.Fatalf("targets = %v, want only Good while it is ready", f.targets)
+		}
+		m.Started(m.challengeID)
+	}
+
+	m.Declined(&Challenge{
+		ID: "old", Speed: "blitz", Rated: true, DeclineReasonKey: "timeControl",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	*clock = clock.Add(10 * time.Minute)
+	m.Tick(ctx, 0)
+	if got := f.targets[len(f.targets)-1]; got != "Rusty" {
+		t.Fatalf("challenged %s, want Rusty when no established bot is ready", got)
 	}
 }
