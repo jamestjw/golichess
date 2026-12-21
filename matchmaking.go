@@ -165,10 +165,6 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 		maxWait = maxWaitDuringGames
 	}
 	now := m.now()
-	if busy >= maxGames || busy > 0 && now.Sub(m.lastChallenge) < maxWait {
-		return
-	}
-
 	expired := m.challengeID != "" && now.Sub(m.lastChallenge) >= challengeExpiry
 	if expired {
 		slog.Info("cancelling unanswered challenge", "id", m.challengeID)
@@ -177,6 +173,9 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 		}
 		m.challengeID = ""
 		m.history.refused(m.challengeTo, "unanswered", now)
+	}
+	if busy >= maxGames || busy > 0 && now.Sub(m.lastChallenge) < maxWait {
+		return
 	}
 	idle := !now.Before(m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout)*time.Minute)) && !now.Before(m.rateLimitedUntil)
 	if !(idle || expired) || now.Sub(m.lastChallenge) <= minChallengeInterval {
