@@ -236,19 +236,14 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		slog.Warn("could not list online bots", "err", err)
 		return
 	}
-	var suitable, ready []OnlineBot
+	var suitable []OnlineBot
 	for _, b := range bots {
 		perf := b.Perfs[speed]
-		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
+		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.filtered(b.Username, speed) || m.filtered(b.Username, mode) || m.filtered(b.Username, "standard") ||
+			m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
 			continue
 		}
 		suitable = append(suitable, b)
-		if m.cfg.ChallengeFilter != "fine" || !m.filtered(b.Username, speed) && !m.filtered(b.Username, mode) && !m.filtered(b.Username, "standard") {
-			ready = append(ready, b)
-		}
-	}
-	if len(ready) > 0 {
-		suitable = ready
 	}
 	if len(suitable) == 0 {
 		slog.Info("no suitable bots online")

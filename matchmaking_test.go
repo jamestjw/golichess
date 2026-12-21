@@ -19,6 +19,7 @@ type fakeMatchServer struct {
 	targets    []string
 	cancelled  []string
 	reply      func(w http.ResponseWriter)
+	bots       []string
 }
 
 func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -27,13 +28,17 @@ func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
 	case path == "/api/bot/online":
-		for _, line := range []string{
-			`{"id":"testbot","username":"TestBot","perfs":{"blitz":{"rating":1500,"games":10}}}`,
-			`{"id":"good","username":"Good","perfs":{"blitz":{"rating":1550,"games":10}}}`,
-			`{"id":"strong","username":"Strong","perfs":{"blitz":{"rating":1700,"games":10}}}`,
-			`{"id":"fresh","username":"Fresh","perfs":{"blitz":{"rating":1500,"games":0}}}`,
-			`{"id":"blocked","username":"Blocked","perfs":{"blitz":{"rating":1500,"games":10}}}`,
-		} {
+		bots := f.bots
+		if bots == nil {
+			bots = []string{
+				`{"id":"testbot","username":"TestBot","perfs":{"blitz":{"rating":1500,"games":10}}}`,
+				`{"id":"good","username":"Good","perfs":{"blitz":{"rating":1550,"games":10}}}`,
+				`{"id":"strong","username":"Strong","perfs":{"blitz":{"rating":1700,"games":10}}}`,
+				`{"id":"fresh","username":"Fresh","perfs":{"blitz":{"rating":1500,"games":0}}}`,
+				`{"id":"blocked","username":"Blocked","perfs":{"blitz":{"rating":1500,"games":10}}}`,
+			}
+		}
+		for _, line := range bots {
 			fmt.Fprintln(w, line)
 		}
 	case strings.HasPrefix(path, "/api/user/"):
@@ -376,5 +381,27 @@ func TestMatchmakingRemembersOpponentDailyLimit(t *testing.T) {
 	m.Tick(ctx, 0)
 	if f.count() != 2 || f.targets[1] != "Good" {
 		t.Fatalf("targets = %v, want Good again after its limit", f.targets)
+	}
+}
+
+func TestMatchmakingDoesNotRechallengeAfterTimeControlDecline(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "fine")
+	ctx := context.Background()
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("got %d challenges, want 1", f.count())
+	}
+	m.Declined(&Challenge{
+		ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: "timeControl",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	for range 5 {
+		*clock = clock.Add(2 * time.Minute)
+		m.Tick(ctx, 0)
+	}
+	if f.count() != 1 {
+		t.Fatalf("targets = %v, want no new challenge to Good at a speed it declined", f.targets)
 	}
 }
