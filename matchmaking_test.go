@@ -290,6 +290,36 @@ func TestMatchmakingSkipsBotsThatDoNotPlayBots(t *testing.T) {
 	}
 }
 
+func TestMatchmakingSkipsBotsWhoseDeclinesCannotBeMet(t *testing.T) {
+	for _, tc := range []struct {
+		mode, reason string
+		skipped      bool
+	}{
+		{"rated", "casual", true},
+		{"rated", "variant", true},
+		{"random", "casual", false},
+		{"rated", "tooFast", false},
+	} {
+		t.Run(tc.mode+"/"+tc.reason, func(t *testing.T) {
+			f := &fakeMatchServer{}
+			m, clock := newTestMatchmaker(t, f, "none")
+			m.cfg.ChallengeMode = tc.mode
+			ctx := context.Background()
+			for range 3 {
+				*clock = clock.Add(2 * time.Minute)
+				m.Tick(ctx, 0)
+				m.Declined(&Challenge{
+					ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: tc.reason,
+					Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+				})
+			}
+			if got := m.history.skipped("Good", *clock); got != tc.skipped {
+				t.Fatalf("skipped = %v after 3 %q declines with challenge_mode %q, want %v", got, tc.reason, tc.mode, tc.skipped)
+			}
+		})
+	}
+}
+
 func TestMatchmakingRatingRange(t *testing.T) {
 	m, _ := newTestMatchmaker(t, &fakeMatchServer{}, "none")
 	below, above := 300, 800

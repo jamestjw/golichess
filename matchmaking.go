@@ -109,10 +109,14 @@ func (m *Matchmaker) Started(gameID string) {
 	}
 }
 
-func informativeDecline(reason string) bool {
+func (m *Matchmaker) declineCanBeMet(reason string) bool {
 	switch strings.ToLower(reason) {
-	case "toofast", "tooslow", "timecontrol", "rated", "casual", "standard", "variant":
+	case "toofast", "tooslow", "timecontrol":
 		return true
+	case "rated":
+		return m.cfg.ChallengeMode != "casual"
+	case "casual":
+		return m.cfg.ChallengeMode != "rated"
 	}
 	return false
 }
@@ -128,7 +132,7 @@ func (m *Matchmaker) Declined(c *Challenge) {
 		switch {
 		case strings.EqualFold(c.DeclineReasonKey, "noBot"):
 			m.history.block(opponent, "declined: does not play bots", m.now())
-		case !informativeDecline(c.DeclineReasonKey):
+		case !m.declineCanBeMet(c.DeclineReasonKey):
 			m.history.refused(opponent, "declined: "+c.DeclineReasonKey, m.now())
 		}
 	}
