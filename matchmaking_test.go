@@ -19,6 +19,7 @@ type fakeMatchServer struct {
 	challenges []url.Values
 	targets    []string
 	cancelled  []string
+	lookups    int
 	reply      func(w http.ResponseWriter)
 	bots       []string
 }
@@ -29,6 +30,7 @@ func (f *fakeMatchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
 	case path == "/api/bot/online":
+		f.lookups++
 		bots := f.bots
 		if bots == nil {
 			bots = []string{
@@ -127,6 +129,12 @@ func TestMatchmakingChallengesSuitableBot(t *testing.T) {
 	}
 
 	*clock = clock.Add(31 * time.Second)
+	m.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatal("challenged again within two minutes of an unanswered challenge")
+	}
+
+	*clock = clock.Add(time.Minute)
 	m.Tick(ctx, 0)
 	if f.count() != 2 {
 		t.Fatalf("got %d challenges, want 2", f.count())
@@ -229,7 +237,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	ctx := context.Background()
 	decline := func(reason string) {
 		t.Helper()
-		*clock = clock.Add(2 * time.Minute)
+		*clock = clock.Add(9 * time.Minute)
 		m.Tick(ctx, 0)
 		id := fmt.Sprintf("c%d", f.count())
 		if m.challengeID != id {
@@ -244,7 +252,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	decline("generic")
 	decline("tooFast")
 	decline("later")
-	*clock = clock.Add(2 * time.Minute)
+	*clock = clock.Add(9 * time.Minute)
 	m.Tick(ctx, 0)
 	m.Tick(ctx, 0)
 	*clock = clock.Add(30 * time.Second)
@@ -253,7 +261,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 		t.Fatalf("cancelled = %v, want one unanswered challenge", f.cancelled)
 	}
 	sent := f.count()
-	*clock = clock.Add(2 * time.Minute)
+	*clock = clock.Add(9 * time.Minute)
 	m.Tick(ctx, 0)
 	if f.count() != sent {
 		t.Fatal("challenged a bot after three refusals in a row")
@@ -312,7 +320,7 @@ func TestMatchmakingSkipsBotsWhoseDeclinesCannotBeMet(t *testing.T) {
 			m.cfg.ChallengeMode = tc.mode
 			ctx := context.Background()
 			for range 3 {
-				*clock = clock.Add(2 * time.Minute)
+				*clock = clock.Add(8 * time.Minute)
 				m.Tick(ctx, 0)
 				m.Declined(&Challenge{
 					ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: tc.reason,
@@ -530,5 +538,58 @@ func TestMatchmakingReadsHistoryWithoutDeclines(t *testing.T) {
 	h.declined("Good", "bullet", "declined: timeControl", now)
 	if r := loadHistory(path).Opponents["good"]; r.Accepted != 2 || r.Streak != 3 || r.Declines["bullet"].Count != 1 {
 		t.Fatalf("record after a decline = %+v", r)
+	}
+}
+
+func TestMatchmakingWaitsLongerAfterEachMiss(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	ctx := context.Background()
+	decline := func() {
+		t.Helper()
+		m.Declined(&Challenge{
+			ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: "tooFast",
+			Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+		})
+		m.filters = map[filterKey]time.Time{}
+	}
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	for _, wait := range []time.Duration{2, 4, 8, 8} {
+		decline()
+		sent := f.count()
+		*clock = clock.Add(wait*time.Minute - 10*time.Second)
+		m.Tick(ctx, 0)
+		if f.count() != sent {
+			t.Fatalf("challenged before %v passed after %d misses", wait*time.Minute, m.misses)
+		}
+		*clock = clock.Add(20 * time.Second)
+		m.Tick(ctx, 0)
+		if f.count() != sent+1 {
+			t.Fatalf("did not challenge %v after %d misses", wait*time.Minute, m.misses)
+		}
+	}
+
+	m.Started(m.challengeID)
+	m.GameDone()
+	*clock = clock.Add(time.Minute + 10*time.Second)
+	m.Tick(ctx, 0)
+	if f.count() != 6 {
+		t.Fatalf("got %d challenges, want the wait to reset to a minute after a game", f.count())
+	}
+}
+
+func TestMatchmakingBacksOffWhenNoBotIsSuitable(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	m.cfg.OpponentMinRating, m.cfg.OpponentMaxRating, m.cfg.OpponentRatingDifference = 3000, 4000, nil
+	ctx := context.Background()
+	for range 180 {
+		*clock = clock.Add(10 * time.Second)
+		m.Tick(ctx, 0)
+	}
+	if f.count() != 0 || f.lookups != 5 {
+		t.Fatalf("listed online bots %d times in 30 minutes with none suitable, want 5", f.lookups)
 	}
 }

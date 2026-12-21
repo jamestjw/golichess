@@ -14,6 +14,7 @@ import (
 const (
 	challengeExpiry      = 25 * time.Second
 	minChallengeInterval = time.Minute
+	maxMissDoublings     = 3
 	maxWaitDuringGames   = 10 * time.Minute
 	profileRefresh       = 5 * time.Minute
 	minRateLimitBackoff  = 5 * time.Minute
@@ -40,6 +41,7 @@ type Matchmaker struct {
 	lastProfile      time.Time
 	rateLimitedUntil time.Time
 	backoff          time.Duration
+	misses           int
 	filters          map[filterKey]time.Time
 	history          *opponentHistory
 }
@@ -88,7 +90,7 @@ func (m *Matchmaker) addFilter(user, aspect string, d time.Duration, reason stri
 
 func (m *Matchmaker) nextChallengeTime() time.Time {
 	t := m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout) * time.Minute)
-	if next := m.lastChallenge.Add(minChallengeInterval); next.After(t) {
+	if next := m.lastChallenge.Add(m.challengeInterval()); next.After(t) {
 		t = next
 	}
 	if m.rateLimitedUntil.After(t) {
@@ -97,11 +99,21 @@ func (m *Matchmaker) nextChallengeTime() time.Time {
 	return t
 }
 
+func (m *Matchmaker) challengeInterval() time.Duration {
+	return minChallengeInterval << min(m.misses, maxMissDoublings)
+}
+
+func (m *Matchmaker) missed() {
+	m.misses++
+	slog.Info("matchmaking found no game", "misses_in_a_row", m.misses, "next_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
+}
+
 func (m *Matchmaker) GameDone() {
 	m.lastGameEnded = m.now()
 }
 
 func (m *Matchmaker) Started(gameID string) {
+	m.misses = 0
 	if m.challengeID == gameID {
 		m.history.accepted(m.challengeTo)
 		m.challengeID = ""
@@ -134,6 +146,7 @@ func (m *Matchmaker) Declined(c *Challenge) {
 		case !m.declineCanBeMet(c.DeclineReasonKey):
 			m.history.refused(opponent, "declined: "+c.DeclineReasonKey, m.now())
 		}
+		m.missed()
 	}
 	if m.cfg.ChallengeFilter == "none" {
 		return
@@ -173,12 +186,13 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 		}
 		m.challengeID = ""
 		m.history.refused(m.challengeTo, "unanswered", now)
+		m.missed()
 	}
 	if busy >= maxGames || busy > 0 && now.Sub(m.lastChallenge) < maxWait {
 		return
 	}
 	idle := !now.Before(m.lastGameEnded.Add(time.Duration(m.cfg.ChallengeTimeout)*time.Minute)) && !now.Before(m.rateLimitedUntil)
-	if !(idle || expired) || now.Sub(m.lastChallenge) <= minChallengeInterval {
+	if !(idle || expired) || now.Sub(m.lastChallenge) <= m.challengeInterval() {
 		return
 	}
 	m.challenge(ctx)
@@ -245,6 +259,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	}
 	if len(options) == 0 {
 		slog.Info("no suitable bots online")
+		m.missed()
 		return
 	}
 	o := options[m.rand.IntN(len(options))]
@@ -278,6 +293,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 			wait = firstDeclineFilter
 		}
 		m.history.pause(opponent.Username, "it reached its daily limit of games against bots", m.now().Add(wait))
+		m.missed()
 	case errors.As(err, &refused) && refused.Status == 429:
 		m.backoff = min(max(2*m.backoff, minRateLimitBackoff), maxRateLimitBackoff)
 		m.rateLimitedUntil = m.now().Add(m.backoff)
@@ -285,6 +301,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	case errors.As(err, &refused):
 		m.history.declined(opponent.Username, "", fmt.Sprintf("challenge refused with HTTP %d", refused.Status), m.now())
 		m.history.refused(opponent.Username, fmt.Sprintf("refused with HTTP %d", refused.Status), m.now())
+		m.missed()
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)
 	}
