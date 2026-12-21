@@ -405,3 +405,52 @@ func TestMatchmakingDoesNotRechallengeAfterTimeControlDecline(t *testing.T) {
 		t.Fatalf("targets = %v, want no new challenge to Good at a speed it declined", f.targets)
 	}
 }
+
+func TestMatchmakingPicksAClockWithSuitableBots(t *testing.T) {
+	f := &fakeMatchServer{bots: []string{
+		`{"id":"good","username":"Good","perfs":{"bullet":{"rating":1550,"games":10},"blitz":{"rating":1550,"games":10}}}`,
+		`{"id":"blitzer","username":"Blitzer","perfs":{"blitz":{"rating":1550,"games":10}}}`,
+	}}
+	m, clock := newTestMatchmaker(t, f, "fine")
+	m.cfg.ChallengeInitialTime = []int{60, 180}
+	m.cfg.ChallengeIncrement = []int{1, 2}
+	m.profile.Perfs["bullet"] = Perf{Rating: 1500}
+	ctx := context.Background()
+	m.Declined(&Challenge{
+		ID: "old", Speed: "bullet", Rated: true, DeclineReasonKey: "timeControl",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	for i := range 20 {
+		*clock = clock.Add(2 * time.Minute)
+		m.Tick(ctx, 0)
+		if f.count() != i+1 {
+			t.Fatalf("tick %d sent no challenge although blitz bots were online", i)
+		}
+		if got := f.challenges[i].Get("clock.limit"); got != "180" {
+			t.Fatalf("challenged %s at %s+%s, a bullet clock nobody online will play", f.targets[i], got, f.challenges[i].Get("clock.increment"))
+		}
+		m.Started(m.challengeID)
+	}
+}
+
+func TestMatchmakingPicksAModeTheBotPlays(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "fine")
+	m.cfg.ChallengeMode = "random"
+	ctx := context.Background()
+	m.Declined(&Challenge{
+		ID: "old", Speed: "blitz", Rated: true, DeclineReasonKey: "casual",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+	for i := range 20 {
+		*clock = clock.Add(2 * time.Minute)
+		m.Tick(ctx, 0)
+		if f.count() != i+1 {
+			t.Fatalf("tick %d sent no challenge although Good plays casual games", i)
+		}
+		if got := f.challenges[i].Get("rated"); got != "false" {
+			t.Fatalf("sent a rated challenge to Good after it declined one with reason casual")
+		}
+		m.Started(m.challengeID)
+	}
+}

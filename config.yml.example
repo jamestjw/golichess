@@ -80,10 +80,10 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
   allow_matchmaking: false
   allow_during_games: false        # Also challenge while games run, if challenge.concurrency leaves a free slot.
   challenge_timeout: 30            # Minutes to wait after the last game before sending a challenge. The minimum is 1.
-  challenge_initial_time:          # Clock base in seconds. Each challenge picks one at random.
+  challenge_initial_time:          # Clock base in seconds. See challenge_increment.
     - 60
     - 180
-  challenge_increment:             # Increment in seconds. Each challenge picks one at random.
+  challenge_increment:             # Increment in seconds. Each challenge picks a clock and mode at random among those with a suitable bot online.
     - 1
     - 2
   challenge_mode: "random"         # "casual", "rated" or "random".

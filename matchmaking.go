@@ -212,45 +212,48 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	m.lastChallenge = m.now()
 	m.refreshProfile(ctx)
 
-	rated := m.cfg.ChallengeMode == "rated"
-	if m.cfg.ChallengeMode == "random" {
-		rated = m.rand.IntN(2) == 0
-	}
-	mode := "casual"
-	if rated {
-		mode = "rated"
-	}
-	base := m.cfg.ChallengeInitialTime[m.rand.IntN(len(m.cfg.ChallengeInitialTime))]
-	inc := m.cfg.ChallengeIncrement[m.rand.IntN(len(m.cfg.ChallengeIncrement))]
-	if base == 0 && inc == 0 {
-		slog.Error("matchmaking picked a 0+0 clock; give challenge_initial_time or challenge_increment a value above 0")
-		return
-	}
-	speed := gameCategory(base, inc)
-
-	lo, hi := m.ratingRange(speed)
-	slog.Info("looking for a bot to challenge", "speed", speed, "mode", mode, "min_rating", lo, "max_rating", hi)
-
 	bots, err := m.li.OnlineBots(ctx)
 	if err != nil {
 		slog.Warn("could not list online bots", "err", err)
 		return
 	}
-	var suitable []OnlineBot
-	for _, b := range bots {
-		perf := b.Perfs[speed]
-		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.filtered(b.Username, speed) || m.filtered(b.Username, mode) || m.filtered(b.Username, "standard") ||
-			m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
-			continue
-		}
-		suitable = append(suitable, b)
+	modes := []bool{m.cfg.ChallengeMode == "rated"}
+	if m.cfg.ChallengeMode == "random" {
+		modes = []bool{true, false}
 	}
-	if len(suitable) == 0 {
+	var options []matchOption
+	clocks := 0
+	for _, base := range m.cfg.ChallengeInitialTime {
+		for _, inc := range m.cfg.ChallengeIncrement {
+			if base == 0 && inc == 0 {
+				continue
+			}
+			clocks++
+			for _, rated := range modes {
+				o := matchOption{base: base, inc: inc, rated: rated, speed: gameCategory(base, inc), mode: "casual"}
+				if rated {
+					o.mode = "rated"
+				}
+				o.lo, o.hi = m.ratingRange(o.speed)
+				if o.bots = m.suitable(bots, o.speed, o.mode, o.lo, o.hi); len(o.bots) > 0 {
+					options = append(options, o)
+				}
+			}
+		}
+	}
+	if clocks == 0 {
+		slog.Error("matchmaking has only a 0+0 clock; give challenge_initial_time or challenge_increment a value above 0")
+		return
+	}
+	if len(options) == 0 {
 		slog.Info("no suitable bots online")
 		return
 	}
+	o := options[m.rand.IntN(len(options))]
+	base, inc, rated, speed, mode := o.base, o.inc, o.rated, o.speed, o.mode
+	slog.Info("found bots to challenge", "speed", speed, "mode", mode, "min_rating", o.lo, "max_rating", o.hi, "bots", len(o.bots))
 
-	opponent := m.pick(suitable, speed, lo, hi)
+	opponent := m.pick(o.bots, speed, o.lo, o.hi)
 	if blocking, err := m.li.IsBlocking(ctx, opponent.Username); err == nil && blocking {
 		m.addFilter(opponent.Username, "", 10*365*24*time.Hour, "you block this bot on Lichess")
 		return
@@ -287,6 +290,27 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)
 	}
+}
+
+type matchOption struct {
+	base, inc   int
+	rated       bool
+	speed, mode string
+	lo, hi      int
+	bots        []OnlineBot
+}
+
+func (m *Matchmaker) suitable(bots []OnlineBot, speed, mode string, lo, hi int) []OnlineBot {
+	var out []OnlineBot
+	for _, b := range bots {
+		perf := b.Perfs[speed]
+		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.filtered(b.Username, speed) || m.filtered(b.Username, mode) || m.filtered(b.Username, "standard") ||
+			m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
+			continue
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 func (m *Matchmaker) ratingRange(speed string) (lo, hi int) {

@@ -73,7 +73,7 @@ Press Ctrl-C a second time to quit at once.
 - It offers or accepts a draw when the engine score is within `offer_draw_score` of zero for `offer_draw_moves` moves in a row. `offer_draw_enabled` turns this on.
 - It answers takeback requests, and it accepts up to `max_takebacks_accepted` of them.
 - It aborts a game when nobody moves for `abort_time` seconds before each side has made a move.
-- It challenges a random online bot when `matchmaking.allow_matchmaking` is `true` and the bot has had no game for `challenge_timeout` minutes.
+- It challenges a random online bot when `matchmaking.allow_matchmaking` is `true` and the bot has had no game for `challenge_timeout` minutes. It picks the clock and mode at random among the ones that have a suitable bot online, so it does not waste a turn on a clock no online bot will play. With `challenge_filter: "fine"`, a bot that declined a speed or mode is not challenged at that speed or mode for a day.
 - It cancels a challenge that nobody answers within 25 seconds. It waits at least a minute between challenges.
 - It pauses matchmaking for the time that Lichess gives when the bot reaches its daily limit of games against bots.
 - It skips an opponent that has reached its own daily limit of games against bots until Lichess allows a challenge again. With `matchmaking.history_file` set, this survives restarts.
