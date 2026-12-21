@@ -16,14 +16,22 @@ const (
 	refusalsBeforeSkip = 3
 	firstSkip          = 7 * 24 * time.Hour
 	maxSkip            = 90 * 24 * time.Hour
+	firstDeclineFilter = 24 * time.Hour
+	maxDeclineFilter   = 30 * 24 * time.Hour
 )
 
 type opponentRecord struct {
-	Accepted    int       `json:"accepted"`
-	Refused     int       `json:"refused"`
-	Streak      int       `json:"streak"`
-	LastRefusal string    `json:"last_refusal,omitempty"`
-	SkipUntil   time.Time `json:"skip_until,omitzero"`
+	Accepted    int                       `json:"accepted"`
+	Refused     int                       `json:"refused"`
+	Streak      int                       `json:"streak"`
+	LastRefusal string                    `json:"last_refusal,omitempty"`
+	SkipUntil   time.Time                 `json:"skip_until,omitzero"`
+	Declines    map[string]*declineFilter `json:"declines,omitempty"`
+}
+
+type declineFilter struct {
+	Count int       `json:"count"`
+	Until time.Time `json:"until"`
 }
 
 type opponentHistory struct {
@@ -68,6 +76,34 @@ func (h *opponentHistory) skipped(name string, now time.Time) bool {
 	return r != nil && now.Before(r.SkipUntil)
 }
 
+func (h *opponentHistory) filtered(name, aspect string, now time.Time) bool {
+	r := h.Opponents[strings.ToLower(name)]
+	if r == nil || r.Declines[aspect] == nil {
+		return false
+	}
+	return now.Before(r.Declines[aspect].Until)
+}
+
+func (h *opponentHistory) declined(name, aspect, reason string, now time.Time) {
+	r := h.record(name)
+	if r.Declines == nil {
+		r.Declines = map[string]*declineFilter{}
+	}
+	d := r.Declines[aspect]
+	if d == nil {
+		d = &declineFilter{}
+		r.Declines[aspect] = d
+	}
+	d.Count++
+	d.Until = now.Add(min(firstDeclineFilter<<min(d.Count-1, 5), maxDeclineFilter))
+	args := []any{"opponent", name, "reason", reason, "until", d.Until.Format(time.DateTime)}
+	if aspect != "" {
+		args = append(args, "only_for", aspect)
+	}
+	slog.Info("not challenging bot", args...)
+	h.save()
+}
+
 func (h *opponentHistory) countSkipped(now time.Time) int {
 	n := 0
 	for _, r := range h.Opponents {
@@ -83,6 +119,7 @@ func (h *opponentHistory) accepted(name string) {
 	r.Accepted++
 	r.Streak = 0
 	r.SkipUntil = time.Time{}
+	delete(r.Declines, "")
 	h.save()
 }
 

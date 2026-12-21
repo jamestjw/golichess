@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -452,5 +453,82 @@ func TestMatchmakingPicksAModeTheBotPlays(t *testing.T) {
 			t.Fatalf("sent a rated challenge to Good after it declined one with reason casual")
 		}
 		m.Started(m.challengeID)
+	}
+}
+
+func TestMatchmakingRemembersDeclineFiltersAcrossRestarts(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "coarse")
+	path := filepath.Join(t.TempDir(), "history.json")
+	m.history = loadHistory(path)
+	ctx := context.Background()
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	m.Declined(&Challenge{
+		ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: "timeControl",
+		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+	})
+
+	restarted, restartedClock := newTestMatchmaker(t, f, "coarse")
+	restarted.history = loadHistory(path)
+	*restartedClock = clock.Add(2 * time.Minute)
+	restarted.Tick(ctx, 0)
+	if f.count() != 1 {
+		t.Fatalf("challenged %v after a restart, want only the declined challenge", f.targets)
+	}
+}
+
+func TestMatchmakingBacksOffRepeatedSpeedDeclines(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "fine")
+	ctx := context.Background()
+	decline := func() {
+		t.Helper()
+		m.Declined(&Challenge{
+			ID: m.challengeID, Speed: "blitz", Rated: true, DeclineReasonKey: "timeControl",
+			Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
+		})
+	}
+
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(ctx, 0)
+	decline()
+	if !m.filtered("Good", "blitz") {
+		t.Fatal("Good is not filtered for blitz after a blitz decline")
+	}
+	*clock = clock.Add(25 * time.Hour)
+	if m.filtered("Good", "blitz") {
+		t.Fatal("first blitz decline filtered Good for more than a day")
+	}
+	m.Tick(ctx, 0)
+	decline()
+	*clock = clock.Add(25 * time.Hour)
+	if !m.filtered("Good", "blitz") {
+		t.Fatal("second blitz decline in a row did not filter Good for longer than a day")
+	}
+	*clock = clock.Add(24 * time.Hour)
+	if m.filtered("Good", "blitz") {
+		t.Fatal("second blitz decline filtered Good for more than 2 days")
+	}
+	if m.filtered("Good", "") || m.filtered("Good", "bullet") || m.history.skipped("Good", *clock) {
+		t.Fatal("blitz declines filtered Good for other speeds")
+	}
+}
+
+func TestMatchmakingReadsHistoryWithoutDeclines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	old := `{"opponents":{"good":{"accepted":2,"refused":3,"streak":3,"last_refusal":"unanswered","skip_until":"2026-01-08T12:00:00Z"}}}`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	h := loadHistory(path)
+	if !h.skipped("Good", now) || h.filtered("Good", "bullet", now) {
+		t.Fatalf("old history loaded as %+v", h.Opponents["good"])
+	}
+	h.declined("Good", "bullet", "declined: timeControl", now)
+	if r := loadHistory(path).Opponents["good"]; r.Accepted != 2 || r.Streak != 3 || r.Declines["bullet"].Count != 1 {
+		t.Fatalf("record after a decline = %+v", r)
 	}
 }

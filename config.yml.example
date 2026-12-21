@@ -95,6 +95,7 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
   rating_preference: "none"        # "none", "high" (favour stronger bots) or "low" (favour weaker bots).
   challenge_filter: "none"         # After a decline: "none", "coarse" (skip that bot for a day) or
                                    # "fine" (skip that bot at the declined speed or mode for a day).
+                                   # Repeated declines double the day, up to 30 days.
 # block_list:                      # Bots that are never challenged.
 #   - user1
   include_challenge_block_list: false # Also skip the bots in challenge.block_list.

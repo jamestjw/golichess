@@ -15,7 +15,6 @@ const (
 	challengeExpiry      = 25 * time.Second
 	minChallengeInterval = time.Minute
 	maxWaitDuringGames   = 10 * time.Minute
-	declineFilterTime    = 24 * time.Hour
 	profileRefresh       = 5 * time.Minute
 	minRateLimitBackoff  = 5 * time.Minute
 	maxRateLimitBackoff  = time.Hour
@@ -74,7 +73,7 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 }
 
 func (m *Matchmaker) filtered(user, aspect string) bool {
-	return m.now().Before(m.filters[filterKey{strings.ToLower(user), aspect}])
+	return m.now().Before(m.filters[filterKey{strings.ToLower(user), aspect}]) || m.history.filtered(user, aspect, m.now())
 }
 
 func (m *Matchmaker) addFilter(user, aspect string, d time.Duration, reason string) {
@@ -150,7 +149,7 @@ func (m *Matchmaker) Declined(c *Challenge) {
 			aspect = "standard"
 		}
 	}
-	m.addFilter(opponent, aspect, declineFilterTime, "declined: "+c.DeclineReasonKey)
+	m.history.declined(opponent, aspect, "declined: "+c.DeclineReasonKey, m.now())
 }
 
 // Tick creates a challenge when the bot has been idle long enough. busy is
@@ -277,7 +276,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	case errors.As(err, &refused) && refused.DailyLimit():
 		wait := refused.RateLimitWait
 		if wait <= 0 {
-			wait = declineFilterTime
+			wait = firstDeclineFilter
 		}
 		m.history.pause(opponent.Username, "it reached its daily limit of games against bots", m.now().Add(wait))
 	case errors.As(err, &refused) && refused.Status == 429:
@@ -285,7 +284,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		m.rateLimitedUntil = m.now().Add(m.backoff)
 		slog.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused):
-		m.addFilter(opponent.Username, "", declineFilterTime, fmt.Sprintf("challenge refused with HTTP %d", refused.Status))
+		m.history.declined(opponent.Username, "", fmt.Sprintf("challenge refused with HTTP %d", refused.Status), m.now())
 		m.history.refused(opponent.Username, fmt.Sprintf("refused with HTTP %d", refused.Status), m.now())
 	case errors.As(err, &limited):
 		m.rateLimitedUntil = m.now().Add(limited.Wait)
