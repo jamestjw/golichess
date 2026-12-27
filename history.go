@@ -27,11 +27,17 @@ type opponentRecord struct {
 	LastRefusal string                    `json:"last_refusal,omitempty"`
 	SkipUntil   time.Time                 `json:"skip_until,omitzero"`
 	Declines    map[string]*declineFilter `json:"declines,omitempty"`
+	NoShows     *declineFilter            `json:"no_shows,omitempty"`
 }
 
 type declineFilter struct {
 	Count int       `json:"count"`
 	Until time.Time `json:"until"`
+}
+
+func (d *declineFilter) extend(now time.Time) {
+	d.Count++
+	d.Until = now.Add(min(firstDeclineFilter<<min(d.Count-1, 5), maxDeclineFilter))
 }
 
 type opponentHistory struct {
@@ -76,6 +82,30 @@ func (h *opponentHistory) skipped(name string, now time.Time) bool {
 	return r != nil && now.Before(r.SkipUntil)
 }
 
+func (h *opponentHistory) avoided(name string, now time.Time) bool {
+	r := h.Opponents[strings.ToLower(name)]
+	return r != nil && r.NoShows != nil && now.Before(r.NoShows.Until)
+}
+
+func (h *opponentHistory) noShow(name string, now time.Time) {
+	r := h.record(name)
+	if r.NoShows == nil {
+		r.NoShows = &declineFilter{}
+	}
+	r.NoShows.extend(now)
+	slog.Info("avoiding bot", "opponent", name, "reason", "it did not make its first move", "no_shows_in_a_row", r.NoShows.Count, "until", r.NoShows.Until.Format(time.DateTime))
+	h.save()
+}
+
+func (h *opponentHistory) played(name string) {
+	r := h.Opponents[strings.ToLower(name)]
+	if r == nil || r.NoShows == nil {
+		return
+	}
+	r.NoShows = nil
+	h.save()
+}
+
 func (h *opponentHistory) filtered(name, aspect string, now time.Time) bool {
 	r := h.Opponents[strings.ToLower(name)]
 	if r == nil || r.Declines[aspect] == nil {
@@ -94,8 +124,7 @@ func (h *opponentHistory) declined(name, aspect, reason string, now time.Time) {
 		d = &declineFilter{}
 		r.Declines[aspect] = d
 	}
-	d.Count++
-	d.Until = now.Add(min(firstDeclineFilter<<min(d.Count-1, 5), maxDeclineFilter))
+	d.extend(now)
 	args := []any{"opponent", name, "reason", reason, "until", d.Until.Format(time.DateTime)}
 	if aspect != "" {
 		args = append(args, "only_for", aspect)

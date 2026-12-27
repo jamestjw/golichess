@@ -75,34 +75,52 @@ type Game struct {
 	scores    []int
 	takebacks int
 	ended     bool
+	aborted   bool
 
 	abortAt     time.Time
 	terminateAt time.Time
 }
 
-func (b *Bot) playGame(ctx context.Context, id string, log *slog.Logger) error {
+type gameResult struct {
+	id       string
+	opponent string
+	noShow   bool
+	played   bool
+}
+
+func (g *Game) result() gameResult {
+	aborted := g.aborted || g.state.Status == "aborted" || g.state.Status == "noStart"
+	return gameResult{
+		id:       g.id,
+		opponent: g.opp.Name,
+		noShow:   aborted && g.opp.IsBot() && g.abortable() && !g.botToMove(),
+		played:   !g.abortable(),
+	}
+}
+
+func (b *Bot) playGame(ctx context.Context, id string, log *slog.Logger) (gameResult, error) {
 	g := &Game{bot: b, cfg: b.cfg, li: b.li, log: log, id: id}
 	defer func() { g.engine.Quit() }()
 	for {
 		err := g.runStream(ctx)
 		if g.over() || errors.Is(err, errExitGame) {
-			return nil
+			return g.result(), nil
 		}
 		if ctx.Err() != nil {
 			log.Info("leaving game")
-			return nil
+			return g.result(), nil
 		}
 		var he *handlerError
 		if errors.As(err, &he) {
-			return he.err
+			return g.result(), he.err
 		}
 		if !g.li.IsGameOngoing(ctx, id) {
 			log.Info("game is no longer ongoing")
-			return nil
+			return g.result(), nil
 		}
 		log.Warn("game stream closed, reconnecting", "err", err)
 		if !sleepCtx(ctx, 2*time.Second) {
-			return nil
+			return g.result(), nil
 		}
 	}
 }
@@ -336,6 +354,8 @@ func (g *Game) shouldLeave(ctx context.Context) bool {
 		g.log.Info("aborting game for lack of activity")
 		if err := g.li.Abort(ctx, g.id); err != nil {
 			g.log.Warn("abort failed", "err", err)
+		} else {
+			g.aborted = true
 		}
 		return true
 	}

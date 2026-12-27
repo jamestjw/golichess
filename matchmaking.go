@@ -108,8 +108,18 @@ func (m *Matchmaker) missed() {
 	slog.Info("matchmaking found no game", "misses_in_a_row", m.misses, "next_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
 }
 
-func (m *Matchmaker) GameDone() {
+func (m *Matchmaker) GameDone(r gameResult) {
 	m.lastGameEnded = m.now()
+	switch {
+	case r.noShow:
+		m.history.noShow(r.opponent, m.now())
+	case r.played:
+		m.history.played(r.opponent)
+	}
+}
+
+func (m *Matchmaker) Avoids(name string) bool {
+	return m.history.avoided(name, m.now())
 }
 
 func (m *Matchmaker) Started(gameID string) {
@@ -338,7 +348,7 @@ func (m *Matchmaker) suitable(bots []OnlineBot, speed, mode string, lo, hi int) 
 	for _, b := range bots {
 		perf := b.Perfs[speed]
 		if strings.EqualFold(b.ID, m.profile.ID) || m.filtered(b.Username, "") || m.filtered(b.Username, speed) || m.filtered(b.Username, mode) || m.filtered(b.Username, "standard") ||
-			m.history.skipped(b.Username, m.now()) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
+			m.history.skipped(b.Username, m.now()) || m.Avoids(b.Username) || perf.Games == 0 || perf.Rating < lo || perf.Rating > hi {
 			continue
 		}
 		out = append(out, b)

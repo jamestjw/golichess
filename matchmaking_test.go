@@ -574,7 +574,7 @@ func TestMatchmakingWaitsLongerAfterEachMiss(t *testing.T) {
 	}
 
 	m.Started(m.challengeID)
-	m.GameDone()
+	m.GameDone(gameResult{})
 	*clock = clock.Add(time.Minute + 10*time.Second)
 	m.Tick(ctx, 0)
 	if f.count() != 6 {
@@ -632,4 +632,45 @@ func TestMatchmakingPrefersBotsActiveAtTheSpeed(t *testing.T) {
 	if got := f.targets[len(f.targets)-1]; got != "Rusty" {
 		t.Fatalf("challenged %s, want Rusty when no established bot is ready", got)
 	}
+}
+
+func TestMatchmakingAvoidsBotsThatDoNotMove(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	path := filepath.Join(t.TempDir(), "history.json")
+	m.history = loadHistory(path)
+	ctx := context.Background()
+	play := func(r gameResult) {
+		t.Helper()
+		sent := f.count()
+		*clock = clock.Add(2 * time.Minute)
+		m.Tick(ctx, 0)
+		if f.count() != sent+1 {
+			t.Fatal("did not challenge the bot")
+		}
+		r.id, r.opponent = m.challengeID, "Good"
+		m.Started(r.id)
+		m.GameDone(r)
+	}
+	avoidedFor := func(d time.Duration) {
+		t.Helper()
+		sent := f.count()
+		*clock = clock.Add(d - time.Minute)
+		m.Tick(ctx, 0)
+		if f.count() != sent || !loadHistory(path).avoided("Good", *clock) {
+			t.Fatalf("bot was not avoided for %s", d)
+		}
+		*clock = clock.Add(time.Minute)
+		if m.Avoids("Good") {
+			t.Fatalf("bot was avoided for more than %s", d)
+		}
+	}
+
+	play(gameResult{noShow: true})
+	avoidedFor(24 * time.Hour)
+	play(gameResult{noShow: true})
+	avoidedFor(48 * time.Hour)
+	play(gameResult{played: true})
+	play(gameResult{noShow: true})
+	avoidedFor(24 * time.Hour)
 }

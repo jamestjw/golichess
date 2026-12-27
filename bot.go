@@ -38,7 +38,7 @@ type Bot struct {
 	games   map[string]bool
 	pending map[string]time.Time
 
-	done chan string
+	done chan gameResult
 	wg   sync.WaitGroup
 }
 
@@ -50,7 +50,7 @@ func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook) *Bot {
 		profile: profile,
 		games:   map[string]bool{},
 		pending: map[string]time.Time{},
-		done:    make(chan string),
+		done:    make(chan gameResult),
 		mm:      NewMatchmaker(cfg, li, *profile),
 	}
 }
@@ -83,12 +83,12 @@ loop:
 			break loop
 		case ev := <-events:
 			b.handleEvent(ctx, gameCtx, ev)
-		case id := <-b.done:
+		case r := <-b.done:
 			b.mu.Lock()
-			delete(b.games, id)
+			delete(b.games, r.id)
 			b.mu.Unlock()
-			b.mm.GameDone()
-			b.logSlots("freed", id)
+			b.mm.GameDone(r)
+			b.logSlots("freed", r.id)
 		case <-tick.C:
 			b.expirePending()
 			if time.Since(lastOnlineCheck) > onlineCheckPeriod {
@@ -117,10 +117,12 @@ loop:
 			slog.Info("waiting for games to finish; press Ctrl-C again to quit now", "games", n)
 		}
 		go func() {
-			for range b.done {
-			}
+			b.wg.Wait()
+			close(b.done)
 		}()
-		b.wg.Wait()
+		for r := range b.done {
+			b.mm.GameDone(r)
+		}
 	}
 }
 
@@ -227,7 +229,11 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 		b.mu.Unlock()
 	}
 
-	if reason := c.declineReason(b.cfg.Challenge, b.profile, games); reason != "" {
+	reason := c.declineReason(b.cfg.Challenge, b.profile, games)
+	if reason == "" && c.challenger().IsBot() && b.mm.Avoids(c.challenger().Name) {
+		reason = "later"
+	}
+	if reason != "" {
 		slog.Info("declining challenge", "id", c.ID, "reason", reason)
 		if err := b.li.DeclineChallenge(ctx, c.ID, reason); err != nil {
 			slog.Warn("decline failed", "id", c.ID, "err", err)
@@ -299,27 +305,26 @@ func (b *Bot) startGame(ctx context.Context, id, speed string) {
 	b.logSlots("used", id)
 
 	b.wg.Go(func() {
-		b.runGame(ctx, id)
-		b.done <- id
+		b.done <- b.runGame(ctx, id)
 	})
 }
 
-func (b *Bot) runGame(ctx context.Context, id string) {
+func (b *Bot) runGame(ctx context.Context, id string) gameResult {
 	log := slog.With("game", id)
 	start := time.Now()
 	backoff := time.Second
 	for {
-		err := b.playGame(ctx, id, log)
+		result, err := b.playGame(ctx, id, log)
 		if err == nil || ctx.Err() != nil {
-			return
+			return result
 		}
 		log.Error("game error", "err", err)
 		if time.Since(start) > 10*time.Minute || !b.li.IsGameOngoing(ctx, id) {
-			return
+			return result
 		}
 		log.Info("retrying game", "in", backoff)
 		if !sleepCtx(ctx, backoff) {
-			return
+			return result
 		}
 		backoff = min(backoff*2, 30*time.Second)
 	}
