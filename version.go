@@ -10,6 +10,8 @@ import (
 
 var pseudoVersion = regexp.MustCompile(`-(\d{14})-([0-9a-f]{12})$`)
 
+var longHash = regexp.MustCompile(`\b([0-9a-fA-F]{8})[0-9a-fA-F]{8,}\b`)
+
 func golichessVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -49,6 +51,6 @@ func versionLine(engineName string) string {
 	if release := os.Getenv("BOT_RELEASE"); release != "" {
 		parts = append(parts, release)
 	}
-	parts = append(parts, "engine "+engineName, "golichess "+golichessVersion())
+	parts = append(parts, "engine "+longHash.ReplaceAllString(engineName, "$1"), "golichess "+golichessVersion())
 	return strings.Join(parts, ", ")
 }
