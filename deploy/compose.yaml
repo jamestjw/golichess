@@ -1,0 +1,21 @@
+services:
+  oxrequin:
+    image: ghcr.io/jamestjw/oxrequin:latest
+    command: ["cp", "-a", "/app/.", "/engines/oxrequin/"]
+    volumes:
+      - oxrequin:/engines/oxrequin
+
+  golichess:
+    image: ghcr.io/jamestjw/golichess:latest
+    depends_on:
+      oxrequin:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    volumes:
+      - oxrequin:/engines/oxrequin:ro
+      - ./config:/config:ro,z
+      - ./data:/data:z
+
+volumes:
+  oxrequin:

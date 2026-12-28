@@ -99,6 +99,41 @@ The image is based on Debian 12. An engine that is not statically linked must wo
 
 To publish a new image, push a tag such as `v0.1.0`. The image tag has no `v`.
 
+The image tag `latest` is the newest release.
+
+## Install a service that updates itself
+
+The scripts in `deploy/` run golichess with Docker Compose and systemd on a Linux host. A timer checks for new golichess and engine images every 15 minutes, and it restarts the bots when it finds one. The sample setup plays with [OxRequin](https://github.com/jamestjw/oxrequin).
+
+1. Create the config files in `/opt/golichess`. The script uses `sudo`.
+
+	```sh
+	sh deploy/install.sh
+	```
+
+2. Set your token in `/opt/golichess/.env`, and check the settings in `/opt/golichess/config/config.yml`.
+
+3. Run `sh deploy/install.sh` again to start the service.
+
+4. Check that the log shows `connected to event stream`.
+
+	```sh
+	sudo journalctl -u golichess -f
+	```
+
+An update interrupts running games. The bots rejoin them after the restart.
+
+To add a bot with another engine:
+
+1. In `/opt/golichess/compose.yaml`, copy the `oxrequin` service and its volume under a new name. Set the image and the directory that it copies. The image must contain `cp`.
+2. Mount the new volume in the `golichess` service, and add the new service to `depends_on`.
+3. Add the token to `.env` and an account to `config/config.yml`.
+4. Run `sudo systemctl restart golichess`.
+
+The timer checks every image in `compose.yaml`, so it updates the new engine too.
+
+To remove the service, run `sh deploy/uninstall.sh`. The script keeps the files in `/opt/golichess`.
+
 ## Stop the bot
 
 Press Ctrl-C to stop the bot. It accepts no more challenges and leaves its running games.
