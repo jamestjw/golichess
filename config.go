@@ -28,14 +28,16 @@ type Config struct {
 }
 
 type FileConfig struct {
-	MaxConcurrentGames int
-	Accounts           []*Config
+	MaxConcurrentGames       int
+	MatchmakeBetweenAccounts bool
+	Accounts                 []*Config
 }
 
 type configDocument struct {
-	Config             `yaml:",inline"`
-	MaxConcurrentGames *int        `yaml:"max_concurrent_games"`
-	Accounts           []yaml.Node `yaml:"accounts"`
+	Config                   `yaml:",inline"`
+	MatchmakeBetweenAccounts bool        `yaml:"matchmake_between_accounts"`
+	MaxConcurrentGames       *int        `yaml:"max_concurrent_games"`
+	Accounts                 []yaml.Node `yaml:"accounts"`
 }
 
 type MatchmakingConfig struct {
@@ -172,7 +174,7 @@ func LoadConfig(path string) (*FileConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	file := &FileConfig{}
+	file := &FileConfig{MatchmakeBetweenAccounts: doc.MatchmakeBetweenAccounts}
 	if doc.MaxConcurrentGames != nil {
 		file.MaxConcurrentGames = *doc.MaxConcurrentGames
 	} else if len(doc.Accounts) > 0 {

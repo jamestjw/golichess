@@ -107,7 +107,10 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
 # max_concurrent_games: 1          # Games played at the same time by all accounts together. The default with accounts is 1. 0 means no limit.
                                    # challenge.concurrency still limits each account.
 
-# accounts:                        # Run several accounts. Each one accepts every setting above except max_concurrent_games.
+# matchmake_between_accounts: false # Let matchmaking challenge your other accounts listed below.
+
+# accounts:                        # Run several accounts. Each one accepts every setting above except max_concurrent_games
+#                                  # and matchmake_between_accounts.
 #                                  # The settings above are the defaults for all accounts, but the token goes in each account.
 #                                  # Lists replace the default list. uci_options are merged with the default ones.
 #   - token: "xxxxxxxxxxxxxxxxxxxxxx"

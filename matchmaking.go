@@ -69,13 +69,17 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 	if cfg.Matchmaking.IncludeChallengeBlockList {
 		blocked = append(blocked, cfg.Challenge.BlockList...)
 	}
-	for _, name := range blocked {
-		m.filters[filterKey{user: strings.ToLower(name)}] = start.Add(10 * 365 * 24 * time.Hour)
-	}
+	m.neverChallenge(blocked...)
 	if m.cfg.AllowMatchmaking {
 		m.log.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly), "bots_skipped_for_refusals", m.history.countSkipped(start))
 	}
 	return m
+}
+
+func (m *Matchmaker) neverChallenge(names ...string) {
+	for _, name := range names {
+		m.filters[filterKey{user: strings.ToLower(name)}] = m.now().Add(10 * 365 * 24 * time.Hour)
+	}
 }
 
 func (m *Matchmaker) filtered(user, aspect string) bool {

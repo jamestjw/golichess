@@ -58,6 +58,9 @@ func run(configPath string) error {
 		bots = append(bots, bot)
 	}
 
+	if !file.MatchmakeBetweenAccounts {
+		separateAccounts(bots)
+	}
 	if file.MaxConcurrentGames > 0 {
 		slog.Info("limiting games across all accounts", "accounts", len(bots), "max_concurrent_games", file.MaxConcurrentGames)
 	}
@@ -73,6 +76,16 @@ func run(configPath string) error {
 	wg.Wait()
 	slog.Info("bye")
 	return nil
+}
+
+func separateAccounts(bots []*Bot) {
+	for _, bot := range bots {
+		for _, other := range bots {
+			if other != bot {
+				bot.mm.neverChallenge(other.profile.Username)
+			}
+		}
+	}
 }
 
 func login(ctx context.Context, cfg *Config, slots *GameSlots, labelLogs bool) (*Bot, error) {

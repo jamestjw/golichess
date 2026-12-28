@@ -68,7 +68,9 @@ One golichess process can run several BOT accounts, each with its own engine and
 
 4. Set `max_concurrent_games` to the number of games that all accounts together can play at the same time. The default is 1. A value of 0 means no limit.
 
-5. Start the bot. If one account can't log in, golichess exits.
+5. Matchmaking doesn't challenge your other accounts in the file. To let your bots play each other, set `matchmake_between_accounts: true` at the top level. Challenges that you send by hand from one account to another are still accepted.
+
+6. Start the bot. If one account can't log in, golichess exits.
 
 These rules apply when you use `accounts`:
 

@@ -161,6 +161,20 @@ func TestMatchmakingChallengesSuitableBot(t *testing.T) {
 	}
 }
 
+func TestMatchmakingDoesNotChallengeOwnAccounts(t *testing.T) {
+	f := &fakeMatchServer{}
+	m, clock := newTestMatchmaker(t, f, "none")
+	separateAccounts([]*Bot{
+		{mm: m, profile: &m.profile},
+		{mm: &Matchmaker{now: m.now, filters: map[filterKey]time.Time{}}, profile: &Profile{Username: "Good"}},
+	})
+	*clock = clock.Add(2 * time.Minute)
+	m.Tick(context.Background(), 0)
+	if f.count() != 0 {
+		t.Fatalf("challenged own account: %v", f.targets)
+	}
+}
+
 func TestMatchmakingStopsAtDailyLimit(t *testing.T) {
 	f := &fakeMatchServer{reply: func(w http.ResponseWriter) {
 		w.WriteHeader(http.StatusTooManyRequests)
