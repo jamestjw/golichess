@@ -44,7 +44,7 @@ func TestRatingDifferenceUsesTheCurrentRating(t *testing.T) {
 
 	receive := func(id string, rating int) {
 		limit, inc := 180, 2
-		c := &Challenge{ID: id, Speed: "blitz", Challenger: &Player{ID: "opp", Name: "Opp", Rating: rating}}
+		c := &Challenge{ID: id, Rated: true, Speed: "blitz", Challenger: &Player{ID: "opp", Name: "Opp", Rating: rating}}
 		c.Variant.Key, c.Perf.Name = "standard", "Blitz"
 		c.TimeControl.Type, c.TimeControl.Limit, c.TimeControl.Increment = "clock", &limit, &inc
 		b.handleChallenge(context.Background(), c)
@@ -65,5 +65,37 @@ func TestRatingDifferenceUsesTheCurrentRating(t *testing.T) {
 	receive("offline", 2000)
 	if declined["offline"] || lookups != 2 {
 		t.Fatalf("declined = %v, lookups = %d", declined, lookups)
+	}
+}
+
+func TestChallengeRatingRange(t *testing.T) {
+	points := func(n int) *int { return &n }
+	me := &Profile{Perfs: map[string]Perf{"blitz": {Rating: 2000}}}
+	for name, tc := range map[string]struct {
+		set    func(*ChallengeConfig)
+		rated  bool
+		lo, hi int
+	}{
+		"no range":                {func(c *ChallengeConfig) {}, true, 1, 4000},
+		"below and above":         {func(c *ChallengeConfig) { c.RatingBelow, c.RatingAbove = points(300), points(800) }, true, 1700, 2800},
+		"casual is not limited":   {func(c *ChallengeConfig) { c.RatingBelow, c.RatingAbove = points(300), points(800) }, false, 1, 4000},
+		"only below":              {func(c *ChallengeConfig) { c.RatingBelow = points(300) }, true, 1700, 4000},
+		"below beats difference":  {func(c *ChallengeConfig) { c.RatingBelow, c.RatingDifference = points(0), points(100) }, true, 2000, 2100},
+		"max_rating still counts": {func(c *ChallengeConfig) { c.RatingAbove, c.MaxRating = points(800), 2500 }, true, 1, 2500},
+		"casual included": {func(c *ChallengeConfig) {
+			c.RatingDifference, c.RatingRangeModes = points(100), []string{"casual", "rated"}
+		}, false, 1900, 2100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := defaultConfig().Challenge
+			tc.set(&cfg)
+			for rating, want := range map[int]bool{tc.lo - 1: tc.lo == 1, tc.lo: true, tc.hi: true, tc.hi + 1: false} {
+				c := &Challenge{Rated: tc.rated, Challenger: &Player{Rating: rating}}
+				c.Perf.Name = "Blitz"
+				if got := c.supportedRating(cfg, me); got != want {
+					t.Errorf("rating %d supported = %v, want %v", rating, got, want)
+				}
+			}
+		})
 	}
 }

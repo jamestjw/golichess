@@ -96,6 +96,8 @@ func TestLoadConfigRejectsBadAccounts(t *testing.T) {
 		"no token":        {"engine: {path: ENGINE}\naccounts: [{token: a}, {}]", "accounts[1]: token is required"},
 		"same token":      {"engine: {path: ENGINE}\naccounts: [{token: a}, {token: a}]", "same token"},
 		"same history":    {"engine: {path: ENGINE}\nmatchmaking: {history_file: h.json}\naccounts: [{token: a}, {token: b, matchmaking: {history_file: ./h.json}}]", "same matchmaking.history_file"},
+		"negative range":  {"token: a\nengine: {path: ENGINE}\nchallenge: {rating_below: -1}", "challenge.rating_below must not be negative"},
+		"unknown mode":    {"token: a\nengine: {path: ENGINE}\nchallenge: {rating_range_modes: [ranked]}", "rating_range_modes must contain only"},
 		"negative limit":  {"token: a\nengine: {path: ENGINE}\nmax_concurrent_games: -1", "must not be negative"},
 	} {
 		t.Run(name, func(t *testing.T) {

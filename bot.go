@@ -263,7 +263,7 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 	}
 
 	profile := b.profile
-	if b.cfg.Challenge.RatingDifference != nil {
+	if below, above := b.cfg.Challenge.ratingRange(c.mode()); below != nil || above != nil {
 		profile = b.mm.CurrentProfile(ctx)
 	}
 	reason := c.declineReason(b.cfg.Challenge, profile, games)

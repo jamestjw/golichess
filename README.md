@@ -164,6 +164,7 @@ If golichess is still running after that, press Ctrl-C a third time to force it 
 ### Incoming challenges
 
 - The bot declines a challenge that fails the `challenge` rules, and it sends Lichess the reason.
+- `challenge.rating_below` and `challenge.rating_above` limit how far a challenger's rating can be from the bot's current rating. By default, they apply only to rated games. `challenge.rating_range_modes` changes that. `min_rating` and `max_rating` apply to every game.
 - Any other challenge waits in a queue until a game slot is free. `challenge.sort_by` and `challenge.preference` set the order of the queue.
 
 ### Game slots
