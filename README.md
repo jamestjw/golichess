@@ -39,6 +39,8 @@ To start the bot:
 
 	When the bot is ready for challenges, the log shows `connected to event stream`.
 
+At startup, golichess also logs a `cpu` line. It shows the processor model, the number of CPUs, and the vector instruction sets that an engine can use, such as `avx2` or `asimddp`. `go_max_procs` is lower than `cpus` when a container has a CPU limit.
+
 ## Run several accounts
 
 One golichess process can run several BOT accounts, each with its own engine and settings.
