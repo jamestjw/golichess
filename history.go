@@ -41,12 +41,13 @@ func (d *declineFilter) extend(now time.Time) {
 }
 
 type opponentHistory struct {
+	log       *slog.Logger
 	path      string
 	Opponents map[string]*opponentRecord `json:"opponents"`
 }
 
-func loadHistory(path string) *opponentHistory {
-	h := &opponentHistory{path: path, Opponents: map[string]*opponentRecord{}}
+func loadHistory(path string, log *slog.Logger) *opponentHistory {
+	h := &opponentHistory{log: log, path: path, Opponents: map[string]*opponentRecord{}}
 	if path == "" {
 		return h
 	}
@@ -58,7 +59,7 @@ func loadHistory(path string) *opponentHistory {
 		err = json.Unmarshal(data, h)
 	}
 	if err != nil {
-		slog.Warn("could not read the matchmaking history, starting a new one", "path", path, "err", err)
+		h.log.Warn("could not read the matchmaking history, starting a new one", "path", path, "err", err)
 		h.Opponents = map[string]*opponentRecord{}
 	}
 	if h.Opponents == nil {
@@ -93,7 +94,7 @@ func (h *opponentHistory) noShow(name string, now time.Time) {
 		r.NoShows = &declineFilter{}
 	}
 	r.NoShows.extend(now)
-	slog.Info("avoiding bot", "opponent", name, "reason", "it did not make its first move", "no_shows_in_a_row", r.NoShows.Count, "until", r.NoShows.Until.Format(time.DateTime))
+	h.log.Info("avoiding bot", "opponent", name, "reason", "it did not make its first move", "no_shows_in_a_row", r.NoShows.Count, "until", r.NoShows.Until.Format(time.DateTime))
 	h.save()
 }
 
@@ -129,7 +130,7 @@ func (h *opponentHistory) declined(name, aspect, reason string, now time.Time) {
 	if aspect != "" {
 		args = append(args, "only_for", aspect)
 	}
-	slog.Info("not challenging bot", args...)
+	h.log.Info("not challenging bot", args...)
 	h.save()
 }
 
@@ -158,11 +159,11 @@ func (h *opponentHistory) refused(name, reason string, now time.Time) {
 	r.Streak++
 	r.LastRefusal = reason
 	if r.Streak < refusalsBeforeSkip {
-		slog.Info("bot refused a challenge", "opponent", name, "reason", reason, "refusals_in_a_row", r.Streak, "skipped_after", refusalsBeforeSkip)
+		h.log.Info("bot refused a challenge", "opponent", name, "reason", reason, "refusals_in_a_row", r.Streak, "skipped_after", refusalsBeforeSkip)
 	} else {
 		skip := min(firstSkip<<min(r.Streak-refusalsBeforeSkip, 4), maxSkip)
 		r.SkipUntil = now.Add(skip)
-		slog.Info("not challenging bot", "opponent", name, "reason", fmt.Sprintf("%d refusals in a row, last %s", r.Streak, reason), "until", r.SkipUntil.Format(time.DateTime))
+		h.log.Info("not challenging bot", "opponent", name, "reason", fmt.Sprintf("%d refusals in a row, last %s", r.Streak, reason), "until", r.SkipUntil.Format(time.DateTime))
 	}
 	h.save()
 }
@@ -173,7 +174,7 @@ func (h *opponentHistory) block(name, reason string, now time.Time) {
 	r.Streak++
 	r.LastRefusal = reason
 	r.SkipUntil = now.Add(maxSkip)
-	slog.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
+	h.log.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
 	h.save()
 }
 
@@ -182,7 +183,7 @@ func (h *opponentHistory) pause(name, reason string, until time.Time) {
 	if until.After(r.SkipUntil) {
 		r.SkipUntil = until
 	}
-	slog.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
+	h.log.Info("not challenging bot", "opponent", name, "reason", reason, "until", r.SkipUntil.Format(time.DateTime))
 	h.save()
 }
 
@@ -195,7 +196,7 @@ func (h *opponentHistory) save() {
 		err = writeFileAtomic(h.path, data)
 	}
 	if err != nil {
-		slog.Warn("could not save the matchmaking history", "path", h.path, "err", err)
+		h.log.Warn("could not save the matchmaking history", "path", h.path, "err", err)
 	}
 }
 

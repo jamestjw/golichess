@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -235,7 +236,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	f := &fakeMatchServer{}
 	m, clock := newTestMatchmaker(t, f, "none")
 	path := filepath.Join(t.TempDir(), "history.json")
-	m.history = loadHistory(path)
+	m.history = loadHistory(path, slog.Default())
 	ctx := context.Background()
 	decline := func(reason string) {
 		t.Helper()
@@ -268,7 +269,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	if f.count() != sent {
 		t.Fatal("challenged a bot after three refusals in a row")
 	}
-	if !loadHistory(path).skipped("Good", *clock) {
+	if !loadHistory(path, slog.Default()).skipped("Good", *clock) {
 		t.Fatal("skip was not saved to the history file")
 	}
 
@@ -278,7 +279,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 		t.Fatal("did not challenge the bot after the skip ended")
 	}
 	m.Started(m.challengeID)
-	r := loadHistory(path).Opponents["good"]
+	r := loadHistory(path, slog.Default()).Opponents["good"]
 	if r.Accepted != 1 || r.Refused != 3 || r.Streak != 0 || !r.SkipUntil.IsZero() {
 		t.Fatalf("record after an accepted challenge = %+v", r)
 	}
@@ -364,7 +365,7 @@ func TestMatchmakingRemembersOpponentDailyLimit(t *testing.T) {
 	}}
 	m, clock := newTestMatchmaker(t, f, "none")
 	path := filepath.Join(t.TempDir(), "history.json")
-	m.history = loadHistory(path)
+	m.history = loadHistory(path, slog.Default())
 	ctx := context.Background()
 
 	*clock = clock.Add(2 * time.Minute)
@@ -373,7 +374,7 @@ func TestMatchmakingRemembersOpponentDailyLimit(t *testing.T) {
 		t.Fatalf("targets = %v, want [Good]", f.targets)
 	}
 
-	restarted := loadHistory(path)
+	restarted := loadHistory(path, slog.Default())
 	until := clock.Add(14258 * time.Second)
 	if !restarted.skipped("Good", until.Add(-time.Second)) || restarted.skipped("Good", until) {
 		t.Fatalf("Good is not skipped until %v after a restart: %+v", until, restarted.Opponents["good"])
@@ -470,7 +471,7 @@ func TestMatchmakingRemembersDeclineFiltersAcrossRestarts(t *testing.T) {
 	f := &fakeMatchServer{}
 	m, clock := newTestMatchmaker(t, f, "coarse")
 	path := filepath.Join(t.TempDir(), "history.json")
-	m.history = loadHistory(path)
+	m.history = loadHistory(path, slog.Default())
 	ctx := context.Background()
 
 	*clock = clock.Add(2 * time.Minute)
@@ -481,7 +482,7 @@ func TestMatchmakingRemembersDeclineFiltersAcrossRestarts(t *testing.T) {
 	})
 
 	restarted, restartedClock := newTestMatchmaker(t, f, "coarse")
-	restarted.history = loadHistory(path)
+	restarted.history = loadHistory(path, slog.Default())
 	*restartedClock = clock.Add(2 * time.Minute)
 	restarted.Tick(ctx, 0)
 	if f.count() != 1 {
@@ -533,12 +534,12 @@ func TestMatchmakingReadsHistoryWithoutDeclines(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	h := loadHistory(path)
+	h := loadHistory(path, slog.Default())
 	if !h.skipped("Good", now) || h.filtered("Good", "bullet", now) {
 		t.Fatalf("old history loaded as %+v", h.Opponents["good"])
 	}
 	h.declined("Good", "bullet", "declined: timeControl", now)
-	if r := loadHistory(path).Opponents["good"]; r.Accepted != 2 || r.Streak != 3 || r.Declines["bullet"].Count != 1 {
+	if r := loadHistory(path, slog.Default()).Opponents["good"]; r.Accepted != 2 || r.Streak != 3 || r.Declines["bullet"].Count != 1 {
 		t.Fatalf("record after a decline = %+v", r)
 	}
 }
@@ -638,7 +639,7 @@ func TestMatchmakingAvoidsBotsThatDoNotMove(t *testing.T) {
 	f := &fakeMatchServer{}
 	m, clock := newTestMatchmaker(t, f, "none")
 	path := filepath.Join(t.TempDir(), "history.json")
-	m.history = loadHistory(path)
+	m.history = loadHistory(path, slog.Default())
 	ctx := context.Background()
 	play := func(r gameResult) {
 		t.Helper()
@@ -657,7 +658,7 @@ func TestMatchmakingAvoidsBotsThatDoNotMove(t *testing.T) {
 		sent := f.count()
 		*clock = clock.Add(d - time.Minute)
 		m.Tick(ctx, 0)
-		if f.count() != sent || !loadHistory(path).avoided("Good", *clock) {
+		if f.count() != sent || !loadHistory(path, slog.Default()).avoided("Good", *clock) {
 			t.Fatalf("bot was not avoided for %s", d)
 		}
 		*clock = clock.Add(time.Minute)

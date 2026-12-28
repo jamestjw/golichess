@@ -65,6 +65,7 @@ func isStatus(err error, status int) bool {
 }
 
 type Client struct {
+	log       *slog.Logger
 	base      *url.URL
 	token     string
 	http      *http.Client
@@ -89,6 +90,7 @@ func NewClient(baseURL, token string) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
+		log:       slog.Default(),
 		base:      base,
 		token:     token,
 		http:      &http.Client{Timeout: 10 * time.Second},
@@ -111,7 +113,7 @@ func (c *Client) rateLimitLeft(endpoint string) time.Duration {
 }
 
 func (c *Client) setRateLimit(endpoint string, d time.Duration) {
-	slog.Warn("rate limited", "endpoint", endpoint, "wait", d)
+	c.log.Warn("rate limited", "endpoint", endpoint, "wait", d)
 	c.mu.Lock()
 	c.limits[endpoint] = time.Now().Add(d)
 	c.mu.Unlock()
@@ -166,7 +168,7 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, r request) (*ht
 		if !retryable || ctx.Err() != nil || time.Now().After(deadline) {
 			return nil, err
 		}
-		slog.Debug("retrying request", "endpoint", r.endpoint, "err", err)
+		c.log.Debug("retrying request", "endpoint", r.endpoint, "err", err)
 		if !sleepCtx(ctx, 100*time.Millisecond) {
 			return nil, ctx.Err()
 		}
@@ -338,7 +340,7 @@ func (c *Client) Takeback(ctx context.Context, gameID string, accept bool) error
 
 func (c *Client) Chat(ctx context.Context, gameID, room, text string) error {
 	if len(text) > maxChatLen {
-		slog.Warn("chat message too long", "length", len(text), "max", maxChatLen)
+		c.log.Warn("chat message too long", "length", len(text), "max", maxChatLen)
 	}
 	body, ct := form(url.Values{"room": {room}, "text": {text}})
 	return c.do(ctx, request{method: http.MethodPost, endpoint: epChat, args: []string{gameID}, body: body, contentType: ct}, nil)

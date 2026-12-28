@@ -63,7 +63,7 @@ func TestAbortsAndAvoidsBotThatNeverMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := NewBot(&cfg, li, &Profile{ID: "testbot"}, nil)
+	b := NewBot(&cfg, li, &Profile{ID: "testbot"}, nil, NewGameSlots(0))
 	ctx := context.Background()
 	opp := Player{ID: "opp", Name: "Opp", Title: "BOT"}
 	g := &Game{

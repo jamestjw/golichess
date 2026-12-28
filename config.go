@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -11,7 +12,9 @@ import (
 
 type Config struct {
 	Token                   string            `yaml:"token"`
+	TokenEnv                string            `yaml:"token_env"`
 	URL                     string            `yaml:"url"`
+	Release                 string            `yaml:"release"`
 	Engine                  EngineConfig      `yaml:"engine"`
 	AbortTime               int               `yaml:"abort_time"`
 	FakeThinkTime           bool              `yaml:"fake_think_time"`
@@ -22,6 +25,17 @@ type Config struct {
 	Challenge               ChallengeConfig   `yaml:"challenge"`
 	Greeting                GreetingConfig    `yaml:"greeting"`
 	Matchmaking             MatchmakingConfig `yaml:"matchmaking"`
+}
+
+type FileConfig struct {
+	MaxConcurrentGames int
+	Accounts           []*Config
+}
+
+type configDocument struct {
+	Config             `yaml:",inline"`
+	MaxConcurrentGames *int        `yaml:"max_concurrent_games"`
+	Accounts           []yaml.Node `yaml:"accounts"`
 }
 
 type MatchmakingConfig struct {
@@ -149,28 +163,109 @@ func defaultConfig() Config {
 	}
 }
 
-func LoadConfig(path string) (*Config, error) {
+func LoadConfig(path string) (*FileConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	cfg := defaultConfig()
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	doc, err := parseConfig(data)
+	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if tok := os.Getenv("LICHESS_BOT_TOKEN"); tok != "" {
-		cfg.Token = tok
+	file := &FileConfig{}
+	if doc.MaxConcurrentGames != nil {
+		file.MaxConcurrentGames = *doc.MaxConcurrentGames
+	} else if len(doc.Accounts) > 0 {
+		file.MaxConcurrentGames = 1
 	}
-	if !strings.HasSuffix(cfg.URL, "/") {
-		cfg.URL += "/"
+	if file.MaxConcurrentGames < 0 {
+		return nil, errors.New("max_concurrent_games must not be negative")
 	}
-	return &cfg, cfg.validate()
+
+	if len(doc.Accounts) == 0 {
+		cfg := &doc.Config
+		cfg.resolve()
+		if tok := os.Getenv("LICHESS_BOT_TOKEN"); tok != "" {
+			cfg.Token = tok
+		}
+		file.Accounts = []*Config{cfg}
+		return file, cfg.validate()
+	}
+
+	if doc.Token != "" || doc.TokenEnv != "" {
+		return nil, errors.New("with accounts, set token or token_env in each account instead of at the top level")
+	}
+	var errs []error
+	for i := range doc.Accounts {
+		// Each account decodes over its own parse of the file, because decoding
+		// into a copy would write to maps and pointers shared by all accounts.
+		base, err := parseConfig(data)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		cfg := &base.Config
+		if err := doc.Accounts[i].Decode(cfg); err != nil {
+			return nil, fmt.Errorf("parse %s: accounts[%d]: %w", path, i, err)
+		}
+		cfg.resolve()
+		if err := cfg.validate(); err != nil {
+			errs = append(errs, fmt.Errorf("accounts[%d]: %w", i, err))
+		}
+		file.Accounts = append(file.Accounts, cfg)
+	}
+	errs = append(errs, file.validateDistinct()...)
+	return file, errors.Join(errs...)
+}
+
+func parseConfig(data []byte) (*configDocument, error) {
+	doc := &configDocument{Config: defaultConfig()}
+	return doc, yaml.Unmarshal(data, doc)
+}
+
+func (c *Config) resolve() {
+	if c.TokenEnv != "" {
+		c.Token = os.Getenv(c.TokenEnv)
+	}
+	if c.Release == "" {
+		c.Release = os.Getenv("BOT_RELEASE")
+	}
+	if !strings.HasSuffix(c.URL, "/") {
+		c.URL += "/"
+	}
+}
+
+func (f *FileConfig) validateDistinct() []error {
+	var errs []error
+	tokens, histories := map[string]int{}, map[string]int{}
+	for i, cfg := range f.Accounts {
+		if cfg.Token != "" {
+			if first, ok := tokens[cfg.Token]; ok {
+				errs = append(errs, fmt.Errorf("accounts[%d] and accounts[%d] have the same token", first, i))
+			} else {
+				tokens[cfg.Token] = i
+			}
+		}
+		if cfg.Matchmaking.HistoryFile == "" {
+			continue
+		}
+		path, err := filepath.Abs(cfg.Matchmaking.HistoryFile)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("accounts[%d]: matchmaking.history_file: %w", i, err))
+			continue
+		}
+		if first, ok := histories[path]; ok {
+			errs = append(errs, fmt.Errorf("accounts[%d] and accounts[%d] have the same matchmaking.history_file; give each account its own", first, i))
+		} else {
+			histories[path] = i
+		}
+	}
+	return errs
 }
 
 func (c *Config) validate() error {
 	var errs []error
 	if c.Token == "" {
-		errs = append(errs, errors.New("token is required (or set LICHESS_BOT_TOKEN)"))
+		errs = append(errs, errors.New("token is required (or set token_env to the name of an environment variable that holds it)"))
 	}
 	if c.Engine.Path == "" {
 		errs = append(errs, errors.New("engine.path is required"))

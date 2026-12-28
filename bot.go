@@ -27,6 +27,9 @@ type event struct {
 }
 
 type Bot struct {
+	log     *slog.Logger
+	slots   *GameSlots
+	waiting bool
 	cfg     *Config
 	li      *Client
 	profile *Profile
@@ -42,8 +45,10 @@ type Bot struct {
 	wg   sync.WaitGroup
 }
 
-func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook) *Bot {
-	return &Bot{
+func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook, slots *GameSlots) *Bot {
+	b := &Bot{
+		log:     li.log,
+		slots:   slots,
 		book:    book,
 		cfg:     cfg,
 		li:      li,
@@ -53,6 +58,29 @@ func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook) *Bot {
 		done:    make(chan gameResult),
 		mm:      NewMatchmaker(cfg, li, *profile),
 	}
+	b.mm.reserve = b.acquireSlot
+	return b
+}
+
+func (b *Bot) acquireSlot() bool {
+	if b.slots.Acquire(b.profile.ID) {
+		return true
+	}
+	if !b.waiting {
+		b.log.Debug("waiting for a game slot shared with the other accounts")
+	}
+	b.waiting = true
+	return false
+}
+
+func (b *Bot) settleSlots() {
+	b.mu.Lock()
+	used := b.busy()
+	b.mu.Unlock()
+	if b.mm.Challenging() {
+		used++
+	}
+	b.slots.Settle(b.profile.ID, used, b.waiting)
 }
 
 func (b *Bot) QueuedChallengers() []string {
@@ -75,6 +103,7 @@ func (b *Bot) Run(ctx, gameCtx context.Context) {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	lastOnlineCheck := time.Now()
+	wake := b.slots.Wake(b.profile.ID)
 
 loop:
 	for {
@@ -89,12 +118,13 @@ loop:
 			b.mu.Unlock()
 			b.mm.GameDone(r)
 			b.logSlots("freed", r.id)
+		case <-wake:
 		case <-tick.C:
 			b.expirePending()
 			if time.Since(lastOnlineCheck) > onlineCheckPeriod {
 				lastOnlineCheck = time.Now()
 				if online, err := b.li.IsOnline(ctx, b.profile.ID); err == nil && !online {
-					slog.Warn("lichess reports the bot offline, reconnecting event stream")
+					b.log.Warn("lichess reports the bot offline, reconnecting event stream")
 					select {
 					case reconnect <- struct{}{}:
 					default:
@@ -102,19 +132,22 @@ loop:
 				}
 			}
 		}
+		b.settleSlots()
+		b.waiting = false
 		b.acceptChallenges(ctx)
 		b.mu.Lock()
 		busy := b.busy() + len(b.queue)
 		b.mu.Unlock()
 		b.mm.Tick(ctx, busy)
+		b.settleSlots()
 	}
 
 	b.mu.Lock()
 	n := len(b.games)
 	b.mu.Unlock()
 	if n > 0 {
-		if gameCtx.Err() == nil {
-			slog.Info("waiting for games to finish; press Ctrl-C again to quit now", "games", n)
+		if b.cfg.QuitAfterAllGamesFinish && gameCtx.Err() == nil {
+			b.log.Info("waiting for games to finish; press Ctrl-C again to quit now", "games", n)
 		}
 		go func() {
 			b.wg.Wait()
@@ -132,7 +165,7 @@ func (b *Bot) watchEvents(ctx context.Context, out chan<- event, reconnect <-cha
 		sctx, cancel := context.WithCancel(ctx)
 		lines, errc := b.li.streamLines(sctx, eventStreamIdle, epEventStream)
 		connected := time.Now()
-		slog.Info("connected to event stream")
+		b.log.Info("connected to event stream")
 	read:
 		for {
 			select {
@@ -147,7 +180,7 @@ func (b *Bot) watchEvents(ctx context.Context, out chan<- event, reconnect <-cha
 				}
 				var ev event
 				if err := json.Unmarshal(line, &ev); err != nil {
-					slog.Warn("bad event", "line", string(line), "err", err)
+					b.log.Warn("bad event", "line", string(line), "err", err)
 					continue
 				}
 				select {
@@ -164,7 +197,7 @@ func (b *Bot) watchEvents(ctx context.Context, out chan<- event, reconnect <-cha
 		if time.Since(connected) > time.Minute {
 			backoff = time.Second
 		}
-		slog.Warn("event stream closed, reconnecting", "err", err, "in", backoff)
+		b.log.Warn("event stream closed, reconnecting", "err", err, "in", backoff)
 		if !sleepCtx(ctx, backoff) {
 			return
 		}
@@ -173,7 +206,7 @@ func (b *Bot) watchEvents(ctx context.Context, out chan<- event, reconnect <-cha
 }
 
 func (b *Bot) handleEvent(ctx, gameCtx context.Context, ev event) {
-	slog.Debug("event", "type", ev.Type)
+	b.log.Debug("event", "type", ev.Type)
 	switch ev.Type {
 	case "challenge":
 		if ev.Challenge != nil {
@@ -210,7 +243,7 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 	if strings.EqualFold(c.challenger().ID, b.profile.ID) {
 		return
 	}
-	slog.Info("challenge received", "challenge", c.String())
+	b.log.Info("challenge received", "challenge", c.String())
 
 	games := 0
 	if b.cfg.Challenge.MaxSimultaneousGamesPerUser > 0 {
@@ -234,9 +267,9 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 		reason = "later"
 	}
 	if reason != "" {
-		slog.Info("declining challenge", "id", c.ID, "reason", reason)
+		b.log.Info("declining challenge", "id", c.ID, "reason", reason)
 		if err := b.li.DeclineChallenge(ctx, c.ID, reason); err != nil {
-			slog.Warn("decline failed", "id", c.ID, "err", err)
+			b.log.Warn("decline failed", "id", c.ID, "err", err)
 		}
 		return
 	}
@@ -257,11 +290,16 @@ func (b *Bot) acceptChallenges(ctx context.Context) {
 			b.mu.Unlock()
 			return
 		}
+		b.mu.Unlock()
+		if !b.acquireSlot() {
+			return
+		}
+		b.mu.Lock()
 		c := b.queue[0]
 		b.queue = b.queue[1:]
 		b.mu.Unlock()
 
-		slog.Info("accepting challenge", "challenge", c.String())
+		b.log.Info("accepting challenge", "challenge", c.String())
 		err := b.li.AcceptChallenge(ctx, c.ID)
 		switch {
 		case err == nil:
@@ -270,9 +308,11 @@ func (b *Bot) acceptChallenges(ctx context.Context) {
 			b.mu.Unlock()
 			b.logSlots("queued", c.ID)
 		case isStatus(err, 404):
-			slog.Info("challenge no longer exists", "id", c.ID)
+			b.log.Info("challenge no longer exists", "id", c.ID)
+			b.settleSlots()
 		default:
-			slog.Warn("accept failed", "id", c.ID, "err", err)
+			b.log.Warn("accept failed", "id", c.ID, "err", err)
+			b.settleSlots()
 		}
 	}
 }
@@ -282,7 +322,7 @@ func (b *Bot) expirePending() {
 	defer b.mu.Unlock()
 	for id, at := range b.pending {
 		if time.Since(at) > pendingTTL {
-			slog.Warn("accepted challenge never started", "id", id)
+			b.log.Warn("accepted challenge never started", "id", id)
 			delete(b.pending, id)
 		}
 	}
@@ -297,7 +337,7 @@ func (b *Bot) startGame(ctx context.Context, id, speed string) {
 	}
 	if speed == "correspondence" {
 		b.mu.Unlock()
-		slog.Warn("correspondence games are not supported, ignoring", "game", id)
+		b.log.Warn("correspondence games are not supported, ignoring", "game", id)
 		return
 	}
 	b.games[id] = true
@@ -310,7 +350,7 @@ func (b *Bot) startGame(ctx context.Context, id, speed string) {
 }
 
 func (b *Bot) runGame(ctx context.Context, id string) gameResult {
-	log := slog.With("game", id)
+	log := b.log.With("game", id)
 	start := time.Now()
 	backoff := time.Second
 	for {
@@ -333,7 +373,7 @@ func (b *Bot) runGame(ctx context.Context, id string) gameResult {
 func (b *Bot) logSlots(change, id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	slog.Info("game slot "+change, "id", id, "busy", b.busy(), "max", b.cfg.Challenge.Concurrency)
+	b.log.Info("game slot "+change, "id", id, "busy", b.busy(), "max", b.cfg.Challenge.Concurrency)
 }
 
 var errExitGame = errors.New("left game")

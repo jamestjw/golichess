@@ -197,7 +197,7 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	botCtx, stopBot := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
-		NewBot(&cfg, li, profile, nil).Run(botCtx, ctx)
+		NewBot(&cfg, li, profile, nil, NewGameSlots(0)).Run(botCtx, ctx)
 		close(done)
 	}()
 

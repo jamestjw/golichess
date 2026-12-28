@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -46,9 +45,9 @@ func describeBuild(version string, settings []debug.BuildSetting) string {
 	return version
 }
 
-func versionLine(engineName string) string {
+func versionLine(release, engineName string) string {
 	parts := []string{}
-	if release := os.Getenv("BOT_RELEASE"); release != "" {
+	if release != "" {
 		parts = append(parts, release)
 	}
 	parts = append(parts, "engine "+longHash.ReplaceAllString(engineName, "$1"), "golichess "+golichessVersion())
