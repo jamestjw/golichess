@@ -1,0 +1,9 @@
+[Unit]
+Description=Pull new golichess and engine images and restart the bots if one changed
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/golichess/update.sh

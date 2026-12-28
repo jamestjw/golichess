@@ -27,6 +27,8 @@ type filterKey struct {
 }
 
 type Matchmaker struct {
+	log         *slog.Logger
+	reserve     func() bool
 	cfg         MatchmakingConfig
 	concurrency int
 	li          *Client
@@ -48,6 +50,8 @@ type Matchmaker struct {
 
 func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 	m := &Matchmaker{
+		log:         li.log,
+		reserve:     func() bool { return true },
 		cfg:         cfg.Matchmaking,
 		concurrency: cfg.Challenge.Concurrency,
 		li:          li,
@@ -55,7 +59,7 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 		now:         time.Now,
 		rand:        rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)),
 		filters:     map[filterKey]time.Time{},
-		history:     loadHistory(cfg.Matchmaking.HistoryFile),
+		history:     loadHistory(cfg.Matchmaking.HistoryFile, li.log),
 	}
 	start := m.now()
 	m.lastChallenge = start
@@ -69,7 +73,7 @@ func NewMatchmaker(cfg *Config, li *Client, profile Profile) *Matchmaker {
 		m.filters[filterKey{user: strings.ToLower(name)}] = start.Add(10 * 365 * 24 * time.Hour)
 	}
 	if m.cfg.AllowMatchmaking {
-		slog.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly), "bots_skipped_for_refusals", m.history.countSkipped(start))
+		m.log.Info("matchmaking on", "first_challenge_after", m.nextChallengeTime().Format(time.TimeOnly), "bots_skipped_for_refusals", m.history.countSkipped(start))
 	}
 	return m
 }
@@ -85,7 +89,7 @@ func (m *Matchmaker) addFilter(user, aspect string, d time.Duration, reason stri
 	if aspect != "" {
 		args = append(args, "only_for", aspect)
 	}
-	slog.Info("not challenging bot", args...)
+	m.log.Info("not challenging bot", args...)
 }
 
 func (m *Matchmaker) nextChallengeTime() time.Time {
@@ -105,7 +109,7 @@ func (m *Matchmaker) challengeInterval() time.Duration {
 
 func (m *Matchmaker) missed() {
 	m.misses++
-	slog.Info("matchmaking found no game", "misses_in_a_row", m.misses, "next_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
+	m.log.Info("matchmaking found no game", "misses_in_a_row", m.misses, "next_challenge_after", m.nextChallengeTime().Format(time.TimeOnly))
 }
 
 func (m *Matchmaker) GameDone(r gameResult) {
@@ -147,7 +151,7 @@ func (m *Matchmaker) Declined(c *Challenge) {
 		return
 	}
 	opponent := c.DestUser.Name
-	slog.Info("challenge declined", "opponent", opponent, "reason", c.DeclineReasonKey)
+	m.log.Info("challenge declined", "opponent", opponent, "reason", c.DeclineReasonKey)
 	if m.challengeID == c.ID {
 		m.challengeID = ""
 		switch {
@@ -190,9 +194,9 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 	now := m.now()
 	expired := m.challengeID != "" && now.Sub(m.lastChallenge) >= challengeExpiry
 	if expired {
-		slog.Info("cancelling unanswered challenge", "id", m.challengeID)
+		m.log.Info("cancelling unanswered challenge", "id", m.challengeID)
 		if err := m.li.CancelChallenge(ctx, m.challengeID); err != nil {
-			slog.Debug("cancel failed", "id", m.challengeID, "err", err)
+			m.log.Debug("cancel failed", "id", m.challengeID, "err", err)
 		}
 		m.challengeID = ""
 		m.history.refused(m.challengeTo, "unanswered", now)
@@ -205,7 +209,13 @@ func (m *Matchmaker) Tick(ctx context.Context, busy int) {
 	if !(idle || expired) || now.Sub(m.lastChallenge) <= m.challengeInterval() {
 		return
 	}
-	m.challenge(ctx)
+	if m.reserve() {
+		m.challenge(ctx)
+	}
+}
+
+func (m *Matchmaker) Challenging() bool {
+	return m.challengeID != ""
 }
 
 func gameCategory(base, increment int) string {
@@ -236,7 +246,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 
 	bots, err := m.li.OnlineBots(ctx)
 	if err != nil {
-		slog.Warn("could not list online bots", "err", err)
+		m.log.Warn("could not list online bots", "err", err)
 		return
 	}
 	modes := []bool{m.cfg.ChallengeMode == "rated"}
@@ -269,11 +279,11 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		}
 	}
 	if clocks == 0 {
-		slog.Error("matchmaking has only a 0+0 clock; give challenge_initial_time or challenge_increment a value above 0")
+		m.log.Error("matchmaking has only a 0+0 clock; give challenge_initial_time or challenge_increment a value above 0")
 		return
 	}
 	if len(options) == 0 {
-		slog.Info("no suitable bots online")
+		m.log.Info("no suitable bots online")
 		m.missed()
 		return
 	}
@@ -282,7 +292,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	}
 	o := options[m.rand.IntN(len(options))]
 	base, inc, rated, speed, mode := o.base, o.inc, o.rated, o.speed, o.mode
-	slog.Info("found bots to challenge", "speed", speed, "mode", mode, "min_rating", o.lo, "max_rating", o.hi, "bots", len(o.bots))
+	m.log.Info("found bots to challenge", "speed", speed, "mode", mode, "min_rating", o.lo, "max_rating", o.hi, "bots", len(o.bots))
 
 	opponent := m.pick(o.bots, speed, o.lo, o.hi)
 	if blocking, err := m.li.IsBlocking(ctx, opponent.Username); err == nil && blocking {
@@ -290,7 +300,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		return
 	}
 
-	slog.Info("challenging", "opponent", opponent.Username, "rating", opponent.Perfs[speed].Rating, "clock", fmt.Sprintf("%d+%d", base, inc), "mode", mode)
+	m.log.Info("challenging", "opponent", opponent.Username, "rating", opponent.Perfs[speed].Rating, "clock", fmt.Sprintf("%d+%d", base, inc), "mode", mode)
 	id, err := m.li.CreateChallenge(ctx, opponent.Username, rated, base, inc)
 	if err == nil {
 		m.challengeID = id
@@ -298,13 +308,13 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 		m.backoff = 0
 		return
 	}
-	slog.Warn("could not create challenge", "opponent", opponent.Username, "err", err)
+	m.log.Warn("could not create challenge", "opponent", opponent.Username, "err", err)
 	var refused *ChallengeRefusedError
 	var limited *RateLimitedError
 	switch {
 	case errors.As(err, &refused) && refused.DailyLimit() && refused.Status == 429:
 		m.rateLimitedUntil = m.now().Add(refused.RateLimitWait)
-		slog.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
+		m.log.Warn("bot reached its daily limit of games against bots", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused) && refused.DailyLimit():
 		wait := refused.RateLimitWait
 		if wait <= 0 {
@@ -315,7 +325,7 @@ func (m *Matchmaker) challenge(ctx context.Context) {
 	case errors.As(err, &refused) && refused.Status == 429:
 		m.backoff = min(max(2*m.backoff, minRateLimitBackoff), maxRateLimitBackoff)
 		m.rateLimitedUntil = m.now().Add(m.backoff)
-		slog.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
+		m.log.Warn("lichess is rate limiting challenges, pausing matchmaking", "until", m.rateLimitedUntil.Format(time.DateTime))
 	case errors.As(err, &refused):
 		m.history.declined(opponent.Username, "", fmt.Sprintf("challenge refused with HTTP %d", refused.Status), m.now())
 		m.history.refused(opponent.Username, fmt.Sprintf("refused with HTTP %d", refused.Status), m.now())

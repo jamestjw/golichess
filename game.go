@@ -597,7 +597,7 @@ func (g *Game) greet(ctx context.Context) {
 		return
 	}
 	g.greeted = true
-	version := versionLine(g.engine.Name())
+	version := versionLine(g.cfg.Release, g.engine.Name())
 	g.say(ctx, "player", version)
 	g.say(ctx, "spectator", version)
 }
@@ -644,7 +644,7 @@ func (g *Game) react(ctx context.Context, c ChatLine) {
 	case cmd == "name":
 		g.say(ctx, c.Room, fmt.Sprintf("%s running %s (golichess)", g.me.DisplayName(), g.engine.Name()))
 	case cmd == "version":
-		g.say(ctx, c.Room, versionLine(g.engine.Name()))
+		g.say(ctx, c.Room, versionLine(g.cfg.Release, g.engine.Name()))
 	case strings.HasPrefix(cmd, "eval") && (fromSelf || c.Room == "spectator"):
 		g.say(ctx, c.Room, strings.Join(g.stats(g.engine.LastInfo()), ", "))
 	case strings.HasPrefix(cmd, "eval"):

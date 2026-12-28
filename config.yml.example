@@ -1,5 +1,7 @@
 token: "xxxxxxxxxxxxxxxxxxxxxx"    # Lichess API token with the bot:play scope. LICHESS_BOT_TOKEN overrides it.
+# token_env: MY_BOT_TOKEN          # Read the token from this environment variable instead.
 url: "https://lichess.org/"
+# release: "MyBot 1.2"             # Shown first in the !version line. Without it, the BOT_RELEASE environment variable is used.
 
 engine:
   path: "./engines/stockfish"      # UCI engine binary.
@@ -101,3 +103,20 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
   include_challenge_block_list: false # Also skip the bots in challenge.block_list.
 # history_file: matchmaking.json  # Where to keep each bot's record of refused challenges and no-shows,
                                    # so skips survive restarts. Without it the record is kept in memory.
+
+# max_concurrent_games: 1          # Games played at the same time by all accounts together. The default with accounts is 1. 0 means no limit.
+                                   # challenge.concurrency still limits each account.
+
+# accounts:                        # Run several accounts. Each one accepts every setting above except max_concurrent_games.
+#                                  # The settings above are the defaults for all accounts, but the token goes in each account.
+#                                  # Lists replace the default list. uci_options are merged with the default ones.
+#   - token: "xxxxxxxxxxxxxxxxxxxxxx"
+#     engine:
+#       path: "./engines/stockfish"
+#     matchmaking:
+#       history_file: first.json   # Each account needs its own history file.
+#   - token_env: SECOND_BOT_TOKEN
+#     engine:
+#       path: "./engines/other"
+#     challenge:
+#       concurrency: 2

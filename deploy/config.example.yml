@@ -1,0 +1,45 @@
+max_concurrent_games: 1
+
+abort_time: 30
+move_overhead: 2000
+quit_after_all_games_finish: false
+
+challenge:
+  concurrency: 1
+  max_increment: 5
+  max_base: 900
+  time_controls: [bullet, blitz, rapid]
+  modes: [casual, rated]
+  max_simultaneous_games_per_user: 1
+
+greeting:
+  goodbye: "Good game!"
+  goodbye_spectators: "Thanks for watching!"
+
+matchmaking:
+  allow_matchmaking: true
+  challenge_timeout: 15
+  challenge_initial_time: [60, 180]
+  challenge_increment: [1, 2]
+  challenge_mode: rated
+  opponent_rating_difference: 300
+
+accounts:
+  - token_env: OXREQUIN_TOKEN
+    release: OxRequin
+    engine:
+      path: /engines/oxrequin/engines/requin
+      ponder: false
+      uci_options:
+        EvalFile: /engines/oxrequin/networks/oxrequin.nnue
+        SyzygyPath: /engines/oxrequin/syzygy
+        Move Overhead: 100
+        Threads: 4
+      polyglot:
+        enabled: true
+        books:
+          - /engines/oxrequin/books/book-overrides.bin
+          - /engines/oxrequin/books/perfect2023/Perfect2023.bin
+        max_depth: 8
+    matchmaking:
+      history_file: /data/oxrequin.json
