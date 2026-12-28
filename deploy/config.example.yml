@@ -29,9 +29,9 @@ accounts:
     release: OxRequin
     engine:
       path: /engines/oxrequin/engines/requin
+      args: ["--eval-file", /engines/oxrequin/networks/oxrequin.nnue]
       ponder: false
       uci_options:
-        EvalFile: /engines/oxrequin/networks/oxrequin.nnue
         SyzygyPath: /engines/oxrequin/syzygy
         Move Overhead: 100
         Threads: 4
