@@ -215,7 +215,7 @@ The bot stops challenging another bot for a while in these cases:
 | The other bot leaves a game without making its first move. | 1 day | Doubles, up to 30 days | A game in which both sides move |
 | The other bot declines, and `challenge_filter` is `"coarse"` or `"fine"`. | 1 day | Doubles, up to 30 days | An accepted challenge, if the skip covers all challenges |
 | Lichess rejects the challenge. | 1 day | Doubles, up to 30 days | An accepted challenge |
-| The other bot refuses 3 challenges in a row. | 7 days | Doubles, up to 90 days | An accepted challenge |
+| The other bot refuses 2 challenges in a row. | 7 days | Doubles, up to 90 days | An accepted challenge |
 | The other bot declines because it doesn't play bots. | 90 days | 90 days | An accepted challenge |
 | The other bot reached its daily limit of games against bots. | Until Lichess allows a challenge | The same | Not applicable |
 

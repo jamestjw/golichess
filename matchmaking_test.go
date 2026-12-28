@@ -143,6 +143,7 @@ func TestMatchmakingChallengesSuitableBot(t *testing.T) {
 		t.Fatalf("got %d challenges, want 2", f.count())
 	}
 
+	m.history.record("good").Streak = 0
 	m.Declined(&Challenge{
 		ID: "c2", Speed: "blitz", Rated: true, DeclineReasonKey: "later",
 		Challenger: &Player{ID: "testbot"}, DestUser: &Player{ID: "good", Name: "Good"},
@@ -254,7 +255,6 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 
 	decline("generic")
 	decline("tooFast")
-	decline("later")
 	*clock = clock.Add(9 * time.Minute)
 	m.Tick(ctx, 0)
 	m.Tick(ctx, 0)
@@ -267,7 +267,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	*clock = clock.Add(9 * time.Minute)
 	m.Tick(ctx, 0)
 	if f.count() != sent {
-		t.Fatal("challenged a bot after three refusals in a row")
+		t.Fatal("challenged a bot after two refusals in a row")
 	}
 	if !loadHistory(path, slog.Default()).skipped("Good", *clock) {
 		t.Fatal("skip was not saved to the history file")
@@ -280,7 +280,7 @@ func TestMatchmakingSkipsBotsThatKeepRefusing(t *testing.T) {
 	}
 	m.Started(m.challengeID)
 	r := loadHistory(path, slog.Default()).Opponents["good"]
-	if r.Accepted != 1 || r.Refused != 3 || r.Streak != 0 || !r.SkipUntil.IsZero() {
+	if r.Accepted != 1 || r.Refused != 2 || r.Streak != 0 || !r.SkipUntil.IsZero() {
 		t.Fatalf("record after an accepted challenge = %+v", r)
 	}
 }
@@ -322,7 +322,7 @@ func TestMatchmakingSkipsBotsWhoseDeclinesCannotBeMet(t *testing.T) {
 			m, clock := newTestMatchmaker(t, f, "none")
 			m.cfg.ChallengeMode = tc.mode
 			ctx := context.Background()
-			for range 3 {
+			for range 2 {
 				*clock = clock.Add(8 * time.Minute)
 				m.Tick(ctx, 0)
 				m.Declined(&Challenge{
@@ -331,7 +331,7 @@ func TestMatchmakingSkipsBotsWhoseDeclinesCannotBeMet(t *testing.T) {
 				})
 			}
 			if got := m.history.skipped("Good", *clock); got != tc.skipped {
-				t.Fatalf("skipped = %v after 3 %q declines with challenge_mode %q, want %v", got, tc.reason, tc.mode, tc.skipped)
+				t.Fatalf("skipped = %v after 2 %q declines with challenge_mode %q, want %v", got, tc.reason, tc.mode, tc.skipped)
 			}
 		})
 	}

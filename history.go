@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	refusalsBeforeSkip = 3
+	refusalsBeforeSkip = 2
 	firstSkip          = 7 * 24 * time.Hour
 	maxSkip            = 90 * 24 * time.Hour
 	firstDeclineFilter = 24 * time.Hour
