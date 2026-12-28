@@ -30,6 +30,7 @@ func main() {
 }
 
 func run(configPath string) error {
+	logCPU()
 	file, err := LoadConfig(configPath)
 	if err != nil {
 		return err
