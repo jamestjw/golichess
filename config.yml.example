@@ -70,7 +70,7 @@ challenge:                         # Only standard chess with a real-time clock 
 #   - user2
 # min_rating: 0
 # max_rating: 4000
-# rating_difference: 300           # Max difference from the bot's rating in that time control.
+# rating_difference: 300           # Max difference from the bot's current rating in that time control.
   bullet_requires_increment: false
   max_simultaneous_games_per_user: 5
 
