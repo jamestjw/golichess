@@ -104,6 +104,9 @@ matchmaking:                       # Challenge other bots when idle. Standard ch
 # history_file: matchmaking.json  # Where to keep each bot's record of refused challenges and no-shows,
                                    # so skips survive restarts. Without it the record is kept in memory.
 
+tournaments:                       # Enter the arenas of your teams that allow bots.
+  teams: []                        # Team IDs, such as daily-bot-tournaments. Needs the tournament:write and team:write token scopes.
+
 # max_concurrent_games: 1          # Games played at the same time by all accounts together. The default with accounts is 1. 0 means no limit.
                                    # challenge.concurrency still limits each account.
 

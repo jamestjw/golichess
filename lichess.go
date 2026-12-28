@@ -36,6 +36,11 @@ const (
 	epChallenge   = "api/challenge/%s"
 	epCancel      = "api/challenge/%s/cancel"
 	epPublicData  = "api/user/%s"
+	epJoinTeam    = "team/%s/join"
+	epTeamArenas  = "api/team/%s/arena"
+	epArena       = "api/tournament/%s"
+	epArenaJoin   = "api/tournament/%s/join"
+	epArenaLeave  = "api/tournament/%s/withdraw"
 
 	maxChatLen = 140
 )
@@ -68,6 +73,7 @@ type Client struct {
 	log       *slog.Logger
 	base      *url.URL
 	token     string
+	scopes    []string
 	http      *http.Client
 	stream    *http.Client
 	mu        sync.Mutex
@@ -250,7 +256,8 @@ func (c *Client) CheckToken(ctx context.Context) error {
 	if info == nil {
 		return errors.New("lichess does not recognise the token; check that it was copied correctly")
 	}
-	if slices.Contains(strings.Split(info.Scopes, ","), "bot:play") {
+	c.scopes = strings.Split(info.Scopes, ",")
+	if slices.Contains(c.scopes, "bot:play") {
 		return nil
 	}
 	return fmt.Errorf("token needs the bot:play scope, it has %q", info.Scopes)
@@ -537,4 +544,49 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+func (c *Client) HasScope(scope string) bool {
+	return slices.Contains(c.scopes, scope)
+}
+
+func (c *Client) JoinTeam(ctx context.Context, team string) error {
+	return c.post(ctx, epJoinTeam, team)
+}
+
+func (c *Client) TeamArenas(ctx context.Context, team, status string) ([]*Arena, error) {
+	resp, err := c.roundTrip(ctx, c.http, request{method: http.MethodGet, endpoint: epTeamArenas, args: []string{team}, query: url.Values{"status": {status}}})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var arenas []*Arena
+	dec := json.NewDecoder(resp.Body)
+	for dec.More() {
+		var a Arena
+		if err := dec.Decode(&a); err != nil {
+			return nil, fmt.Errorf("team tournaments: %w", err)
+		}
+		arenas = append(arenas, &a)
+	}
+	return arenas, nil
+}
+
+func (c *Client) Arena(ctx context.Context, id string) (*Arena, error) {
+	var a struct {
+		Arena
+		StartsAt string `json:"startsAt"`
+	}
+	if err := c.do(ctx, request{method: http.MethodGet, endpoint: epArena, args: []string{id}}, &a); err != nil {
+		return nil, err
+	}
+	return &a.Arena, nil
+}
+
+func (c *Client) JoinArena(ctx context.Context, id string) error {
+	return c.post(ctx, epArenaJoin, id)
+}
+
+func (c *Client) WithdrawArena(ctx context.Context, id string) error {
+	return c.post(ctx, epArenaLeave, id)
 }

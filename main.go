@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -41,6 +42,7 @@ func run(configPath string) error {
 	go handleSignals(stop, stopGames)
 
 	slots := NewGameSlots(file.MaxConcurrentGames)
+	arenas := NewArenaBoard(file.MatchmakeBetweenAccounts)
 	var bots []*Bot
 	users := map[string]bool{}
 	for i, cfg := range file.Accounts {
@@ -55,6 +57,10 @@ func run(configPath string) error {
 			return err
 		}
 		users[bot.profile.ID] = true
+		bot.arenas = arenas
+		if len(cfg.Tournaments.Teams) > 0 {
+			arenas.Register(bot.profile.ID)
+		}
 		bots = append(bots, bot)
 	}
 
@@ -106,6 +112,9 @@ func login(ctx context.Context, cfg *Config, slots *GameSlots, labelLogs bool) (
 	}
 	if labelLogs {
 		li.log = li.log.With("account", profile.Username)
+	}
+	if len(cfg.Tournaments.Teams) > 0 && !li.HasScope("tournament:write") {
+		return nil, errors.New("tournaments.teams needs a token with the tournament:write scope")
 	}
 	if profile.Title != "BOT" {
 		li.log.Info("upgrading to BOT account", "user", profile.Username)

@@ -158,6 +158,7 @@ If golichess is still running after that, press Ctrl-C a third time to force it 
 - `engine`: the engine binary, its UCI options, extra limits for the `go` command, the resign and draw rules, and the Polyglot opening books.
 - `challenge`: the challenges that the bot accepts, and the number of games that it plays at the same time.
 - `greeting`: the chat messages that the bot sends at the end of each game.
+- `tournaments`: the teams whose [tournaments](#tournaments) the bot enters.
 - `matchmaking`: when the bot challenges other bots, and which clocks, modes, and opponent ratings it uses.
 - `accounts`: the accounts, when you [run several accounts](#run-several-accounts).
 
@@ -190,6 +191,29 @@ If golichess is still running after that, press Ctrl-C a third time to force it 
 - When `offer_draw_enabled` is `true`, the bot offers or accepts a draw after `offer_draw_moves` moves in a row with an engine score within `offer_draw_score` of zero.
 - The bot accepts up to `max_takebacks_accepted` takeback requests in a game, and it declines the rest.
 - The bot aborts a game when nobody moves for `abort_time` seconds and at least one side has not made its first move.
+
+### Tournaments
+
+The bot can enter the Arena tournaments of a team. To enter the daily tournaments of [Daily Bot Tournaments](https://lichess.org/team/daily-bot-tournaments):
+
+1. [Create a token](https://lichess.org/account/oauth/token/create?scopes[]=bot:play&scopes[]=tournament:write&scopes[]=team:write) with the `bot:play`, `tournament:write`, and `team:write` scopes.
+
+2. Add the team to `config.yml`.
+
+	```yaml
+	tournaments:
+	  teams:
+	    - daily-bot-tournaments
+	```
+
+The bot joins the team when it starts. Without the `team:write` scope, join the team on Lichess by hand.
+
+- It enters an Arena that allows bots and has standard chess, when the clock and the mode pass the `challenge` rules. It doesn't enter Swiss tournaments.
+- It joins up to 5 minutes before the start, when it has a free game slot. It joins late if no slot is free then.
+- A tournament uses one game slot until it ends, and one of the account's `challenge.concurrency` games. When `challenge.concurrency` is 1, the bot declines challenges during a tournament.
+- An account is in one tournament at a time.
+- With several accounts, only one account enters each tournament, so your bots don't play each other. They take turns. With `matchmake_between_accounts: true`, every account that has a free game slot enters.
+- When you stop golichess, it withdraws from the tournament.
 
 ### Matchmaking
 

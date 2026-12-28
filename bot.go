@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +25,8 @@ type event struct {
 		ID     string `json:"id"`
 		GameID string `json:"gameId"`
 		Speed  string `json:"speed"`
+
+		TournamentID string `json:"tournamentId"`
 	} `json:"game"`
 }
 
@@ -38,8 +42,14 @@ type Bot struct {
 
 	mu      sync.Mutex
 	queue   []*Challenge
-	games   map[string]bool
+	games   map[string]string
 	pending map[string]time.Time
+
+	now           func() time.Time
+	arenas        *ArenaBoard
+	arena         *Arena
+	upcoming      []*Arena
+	arenasChecked time.Time
 
 	done chan gameResult
 	wg   sync.WaitGroup
@@ -53,7 +63,9 @@ func NewBot(cfg *Config, li *Client, profile *Profile, book *OpeningBook, slots 
 		cfg:     cfg,
 		li:      li,
 		profile: profile,
-		games:   map[string]bool{},
+		games:   map[string]string{},
+		now:     time.Now,
+		arenas:  NewArenaBoard(false),
 		pending: map[string]time.Time{},
 		done:    make(chan gameResult),
 		mm:      NewMatchmaker(cfg, li, *profile),
@@ -103,6 +115,7 @@ func (b *Bot) Run(ctx, gameCtx context.Context) {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	lastOnlineCheck := time.Now()
+	b.joinTeams(ctx)
 	wake := b.slots.Wake(b.profile.ID)
 
 loop:
@@ -134,6 +147,7 @@ loop:
 		}
 		b.settleSlots()
 		b.waiting = false
+		b.tickArena(ctx)
 		b.acceptChallenges(ctx)
 		b.mu.Lock()
 		busy := b.busy() + len(b.queue)
@@ -141,6 +155,7 @@ loop:
 		b.mm.Tick(ctx, busy)
 		b.settleSlots()
 	}
+	b.leaveArena()
 
 	b.mu.Lock()
 	n := len(b.games)
@@ -234,7 +249,7 @@ func (b *Bot) handleEvent(ctx, gameCtx context.Context, ev event) {
 				id = ev.Game.ID
 			}
 			b.mm.Started(id)
-			b.startGame(gameCtx, id, ev.Game.Speed)
+			b.startGame(gameCtx, id, ev.Game.Speed, ev.Game.TournamentID)
 		}
 	}
 }
@@ -266,6 +281,9 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 	if reason == "" && c.challenger().IsBot() && b.mm.Avoids(c.challenger().Name) {
 		reason = "later"
 	}
+	if reason == "" && b.arena != nil && b.cfg.Challenge.Concurrency == 1 {
+		reason = "later"
+	}
 	if reason != "" {
 		b.log.Info("declining challenge", "id", c.ID, "reason", reason)
 		if err := b.li.DeclineChallenge(ctx, c.ID, reason); err != nil {
@@ -280,7 +298,11 @@ func (b *Bot) handleChallenge(ctx context.Context, c *Challenge) {
 }
 
 func (b *Bot) busy() int {
-	return len(b.games) + len(b.pending)
+	n := len(b.games) + len(b.pending)
+	if b.arena != nil && !slices.Contains(slices.Collect(maps.Values(b.games)), b.arena.ID) {
+		n++
+	}
+	return n
 }
 
 func (b *Bot) acceptChallenges(ctx context.Context) {
@@ -328,10 +350,10 @@ func (b *Bot) expirePending() {
 	}
 }
 
-func (b *Bot) startGame(ctx context.Context, id, speed string) {
+func (b *Bot) startGame(ctx context.Context, id, speed, tournament string) {
 	b.mu.Lock()
 	delete(b.pending, id)
-	if b.games[id] {
+	if _, ok := b.games[id]; ok {
 		b.mu.Unlock()
 		return
 	}
@@ -340,7 +362,7 @@ func (b *Bot) startGame(ctx context.Context, id, speed string) {
 		b.log.Warn("correspondence games are not supported, ignoring", "game", id)
 		return
 	}
-	b.games[id] = true
+	b.games[id] = tournament
 	b.mu.Unlock()
 	b.logSlots("used", id)
 

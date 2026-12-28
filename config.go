@@ -25,6 +25,11 @@ type Config struct {
 	Challenge               ChallengeConfig   `yaml:"challenge"`
 	Greeting                GreetingConfig    `yaml:"greeting"`
 	Matchmaking             MatchmakingConfig `yaml:"matchmaking"`
+	Tournaments             TournamentConfig  `yaml:"tournaments"`
+}
+
+type TournamentConfig struct {
+	Teams []string `yaml:"teams"`
 }
 
 type FileConfig struct {
@@ -288,6 +293,7 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("challenge.preference must be \"none\", \"human\" or \"bot\", got %q", c.Challenge.Preference))
 	}
 	errs = append(errs, c.Matchmaking.validate()...)
+	errs = append(errs, c.Tournaments.validate()...)
 	errs = append(errs, c.Engine.Polyglot.validate()...)
 	for name := range c.Engine.UCIOptions {
 		switch strings.ToLower(name) {

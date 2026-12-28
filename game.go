@@ -33,10 +33,11 @@ type GameState struct {
 }
 
 type GameFull struct {
-	ID      string `json:"id"`
-	Rated   bool   `json:"rated"`
-	Speed   string `json:"speed"`
-	Variant struct {
+	ID           string `json:"id"`
+	TournamentID string `json:"tournamentId"`
+	Rated        bool   `json:"rated"`
+	Speed        string `json:"speed"`
+	Variant      struct {
 		Key string `json:"key"`
 	} `json:"variant"`
 	Perf struct {
@@ -350,7 +351,7 @@ func (g *Game) opponentOffersDraw() bool {
 
 func (g *Game) shouldLeave(ctx context.Context) bool {
 	now := time.Now()
-	if g.abortable() && !g.abortAt.IsZero() && now.After(g.abortAt) {
+	if g.full.TournamentID == "" && g.abortable() && !g.abortAt.IsZero() && now.After(g.abortAt) {
 		g.log.Info("aborting game for lack of activity")
 		if err := g.li.Abort(ctx, g.id); err != nil {
 			g.log.Warn("abort failed", "err", err)
