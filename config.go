@@ -117,6 +117,9 @@ type ChallengeConfig struct {
 	MinRating                   int      `yaml:"min_rating"`
 	MaxRating                   int      `yaml:"max_rating"`
 	RatingDifference            *int     `yaml:"rating_difference"`
+	RatingBelow                 *int     `yaml:"rating_below"`
+	RatingAbove                 *int     `yaml:"rating_above"`
+	RatingRangeModes            []string `yaml:"rating_range_modes"`
 	BulletRequiresIncrement     bool     `yaml:"bullet_requires_increment"`
 	MaxSimultaneousGamesPerUser int      `yaml:"max_simultaneous_games_per_user"`
 }
@@ -155,6 +158,7 @@ func defaultConfig() Config {
 			TimeControls:                []string{"bullet", "blitz", "rapid", "classical"},
 			Modes:                       []string{"casual", "rated"},
 			MaxRating:                   4000,
+			RatingRangeModes:            []string{"rated"},
 			MaxSimultaneousGamesPerUser: 5,
 		},
 		Matchmaking: MatchmakingConfig{
@@ -292,6 +296,16 @@ func (c *Config) validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("challenge.preference must be \"none\", \"human\" or \"bot\", got %q", c.Challenge.Preference))
 	}
+	for _, mode := range c.Challenge.RatingRangeModes {
+		if mode != "casual" && mode != "rated" {
+			errs = append(errs, fmt.Errorf("challenge.rating_range_modes must contain only \"casual\" and \"rated\", got %q", mode))
+		}
+	}
+	errs = append(errs, notNegative("challenge", map[string]*int{
+		"rating_difference": c.Challenge.RatingDifference,
+		"rating_below":      c.Challenge.RatingBelow,
+		"rating_above":      c.Challenge.RatingAbove,
+	})...)
 	errs = append(errs, c.Matchmaking.validate()...)
 	errs = append(errs, c.Tournaments.validate()...)
 	errs = append(errs, c.Engine.Polyglot.validate()...)
@@ -330,13 +344,18 @@ func (m *MatchmakingConfig) validate() []error {
 	if m.OpponentMinRating > m.OpponentMaxRating {
 		errs = append(errs, errors.New("matchmaking.opponent_min_rating is above opponent_max_rating"))
 	}
-	for name, v := range map[string]*int{
+	return append(errs, notNegative("matchmaking", map[string]*int{
 		"opponent_rating_difference": m.OpponentRatingDifference,
 		"opponent_rating_below":      m.OpponentRatingBelow,
 		"opponent_rating_above":      m.OpponentRatingAbove,
-	} {
+	})...)
+}
+
+func notNegative(section string, values map[string]*int) []error {
+	var errs []error
+	for name, v := range values {
 		if v != nil && *v < 0 {
-			errs = append(errs, fmt.Errorf("matchmaking.%s must not be negative", name))
+			errs = append(errs, fmt.Errorf("%s.%s must not be negative", section, name))
 		}
 	}
 	return errs

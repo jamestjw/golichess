@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -143,13 +144,24 @@ func (c *Challenge) supportedRating(cfg ChallengeConfig, me *Profile) bool {
 		return true
 	}
 	lo, hi := cfg.MinRating, cfg.MaxRating
-	if cfg.RatingDifference != nil {
+	if below, above := cfg.ratingRange(c.mode()); below != nil || above != nil {
 		if perf, ok := me.Perfs[strings.ToLower(c.Perf.Name)]; ok && perf.Rating > 0 {
-			lo = max(lo, perf.Rating-*cfg.RatingDifference)
-			hi = min(hi, perf.Rating+*cfg.RatingDifference)
+			if below != nil {
+				lo = max(lo, perf.Rating-*below)
+			}
+			if above != nil {
+				hi = min(hi, perf.Rating+*above)
+			}
 		}
 	}
 	return lo <= ch.Rating && ch.Rating <= hi
+}
+
+func (cfg ChallengeConfig) ratingRange(mode string) (below, above *int) {
+	if !slices.Contains(cfg.RatingRangeModes, mode) {
+		return nil, nil
+	}
+	return cmp.Or(cfg.RatingBelow, cfg.RatingDifference), cmp.Or(cfg.RatingAbove, cfg.RatingDifference)
 }
 
 func sortChallenges(queue []*Challenge, cfg ChallengeConfig) {

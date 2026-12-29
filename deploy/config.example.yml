@@ -11,6 +11,9 @@ challenge:
   time_controls: [bullet, blitz, rapid]
   modes: [casual, rated]
   max_simultaneous_games_per_user: 1
+  rating_below: 300
+  rating_above: 800
+  rating_range_modes: [rated]
 
 greeting:
   goodbye: "Good game!"
@@ -22,7 +25,8 @@ matchmaking:
   challenge_initial_time: [60, 180]
   challenge_increment: [1, 2]
   challenge_mode: rated
-  opponent_rating_difference: 300
+  opponent_rating_below: 300
+  opponent_rating_above: 800
 
 accounts:
   - token_env: OXREQUIN_TOKEN

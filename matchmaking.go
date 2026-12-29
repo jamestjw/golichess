@@ -244,6 +244,11 @@ func (m *Matchmaker) refreshProfile(ctx context.Context) {
 	}
 }
 
+func (m *Matchmaker) CurrentProfile(ctx context.Context) *Profile {
+	m.refreshProfile(ctx)
+	return &m.profile
+}
+
 func (m *Matchmaker) challenge(ctx context.Context) {
 	m.lastChallenge = m.now()
 	m.refreshProfile(ctx)

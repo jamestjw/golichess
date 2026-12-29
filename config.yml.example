@@ -70,7 +70,11 @@ challenge:                         # Only standard chess with a real-time clock 
 #   - user2
 # min_rating: 0
 # max_rating: 4000
-# rating_difference: 300           # Max difference from the bot's rating in that time control.
+# rating_difference: 300           # Max difference from the bot's current rating in that time control.
+# rating_below: 300                # Max points below the bot's rating. Overrides rating_difference on that side.
+# rating_above: 800                # Max points above the bot's rating. Overrides rating_difference on that side.
+# rating_range_modes:              # Modes that the three settings above apply to. The default is only rated.
+#   - rated
   bullet_requires_increment: false
   max_simultaneous_games_per_user: 5
 
