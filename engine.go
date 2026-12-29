@@ -355,9 +355,8 @@ func (e *Engine) waitBestMove(ctx context.Context) (SearchResult, error) {
 }
 
 // Search returns the engine's move. goArgs are the arguments of the UCI go
-// command. When ponder is set the engine keeps thinking on the expected reply,
-// and the next Search sends ponderhit if the opponent played it.
-func (e *Engine) Search(ctx context.Context, initialFEN string, moves []string, goArgs string, ponder bool) (SearchResult, error) {
+// command. If the engine is pondering on moves, Search sends ponderhit instead.
+func (e *Engine) Search(ctx context.Context, initialFEN string, moves []string, goArgs string) (SearchResult, error) {
 	var res SearchResult
 	var err error
 	if e.pondering && slices.Equal(e.ponderMoves, moves) {
@@ -380,23 +379,26 @@ func (e *Engine) Search(ctx context.Context, initialFEN string, moves []string, 
 		}
 		res, err = e.waitBestMove(ctx)
 	}
-	if err != nil {
-		return res, err
-	}
+	return res, err
+}
 
-	if ponder && res.PonderMove != "" && isMove(res.BestMove) {
-		ponderMoves := append(slices.Clone(moves), res.BestMove, res.PonderMove)
-		e.resetInfo()
-		if err := e.send(positionCommand(initialFEN, ponderMoves)); err != nil {
-			return res, err
-		}
-		if err := e.send("go ponder " + goArgs); err != nil {
-			return res, err
-		}
-		e.pondering = true
-		e.ponderMoves = ponderMoves
+// Ponder starts thinking on the reply that the engine expects to its move res.
+// moves are the moves before res.
+func (e *Engine) Ponder(initialFEN string, moves []string, res SearchResult, goArgs string) error {
+	if res.PonderMove == "" || !isMove(res.BestMove) {
+		return nil
 	}
-	return res, nil
+	ponderMoves := append(slices.Clone(moves), res.BestMove, res.PonderMove)
+	e.resetInfo()
+	if err := e.send(positionCommand(initialFEN, ponderMoves)); err != nil {
+		return err
+	}
+	if err := e.send("go ponder " + goArgs); err != nil {
+		return err
+	}
+	e.pondering = true
+	e.ponderMoves = ponderMoves
+	return nil
 }
 
 func (e *Engine) StopPondering(ctx context.Context) error {

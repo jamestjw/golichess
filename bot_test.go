@@ -135,7 +135,7 @@ func (f *fakeLichess) reply(move string) {
 	f.updates <- f.state("started", "")
 	f.mu.Unlock()
 
-	res, err := f.opponent.Search(context.Background(), "startpos", moves, "movetime 50", false)
+	res, err := f.opponent.Search(context.Background(), "startpos", moves, "movetime 50")
 	if err != nil {
 		f.t.Errorf("opponent: %v", err)
 		return
