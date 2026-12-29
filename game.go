@@ -381,8 +381,7 @@ func (g *Game) play(ctx context.Context, received time.Time) error {
 	}
 	g.log.Info("thinking", "move", len(moves)/2+1)
 
-	goArgs, canPonder := g.goArgs(received, len(moves))
-	res, err := g.engine.Search(ctx, g.full.InitialFen, moves, goArgs, canPonder)
+	res, err := g.engine.Search(ctx, g.full.InitialFen, moves, g.goArgs(received, len(moves), 0))
 	if err != nil {
 		return fmt.Errorf("engine search: %w", err)
 	}
@@ -411,6 +410,11 @@ func (g *Game) play(ctx context.Context, received time.Time) error {
 	if offerDraw && g.opponentOffersDraw() {
 		g.log.Info("accepting draw offer")
 	}
+	if g.cfg.Engine.Ponder && len(moves) >= 2 {
+		if err := g.engine.Ponder(g.full.InitialFen, moves, res, g.ponderArgs(received, len(moves))); err != nil {
+			return fmt.Errorf("engine ponder: %w", err)
+		}
+	}
 	return g.sendMove(ctx, res.BestMove, offerDraw)
 }
 
@@ -436,13 +440,20 @@ func (g *Game) giveUp(ctx context.Context) error {
 	return g.li.Resign(ctx, g.id)
 }
 
-func (g *Game) goArgs(received time.Time, ply int) (string, bool) {
+// ponderArgs returns the go arguments for the bot's next move. Its clock has
+// lost the time used on the current move and gained the increment.
+func (g *Game) ponderArgs(received time.Time, ply int) string {
+	if g.isWhite {
+		return g.goArgs(received, ply, g.state.Winc)
+	}
+	return g.goArgs(received, ply, g.state.Binc)
+}
+
+func (g *Game) goArgs(received time.Time, ply int, gained int64) string {
 	gc := g.cfg.Engine.GoCommands
 	var b strings.Builder
-	canPonder := g.cfg.Engine.Ponder
 	movetime := gc.Movetime
 	if ply < 2 {
-		canPonder = false
 		if movetime == 0 || movetime > int(firstMoveTime.Milliseconds()) {
 			movetime = int(firstMoveTime.Milliseconds())
 		}
@@ -450,9 +461,9 @@ func (g *Game) goArgs(received time.Time, ply int) (string, bool) {
 		overhead := time.Since(received).Milliseconds() + int64(g.cfg.MoveOverhead)
 		wtime, btime := g.state.Wtime, g.state.Btime
 		if g.isWhite {
-			wtime = max(1, wtime-overhead)
+			wtime = max(1, wtime-overhead+gained)
 		} else {
-			btime = max(1, btime-overhead)
+			btime = max(1, btime-overhead+gained)
 		}
 		fmt.Fprintf(&b, "wtime %d btime %d winc %d binc %d", wtime, btime, g.state.Winc, g.state.Binc)
 	}
@@ -465,7 +476,7 @@ func (g *Game) goArgs(received time.Time, ply int) (string, bool) {
 	if gc.Nodes > 0 {
 		fmt.Fprintf(&b, " nodes %d", gc.Nodes)
 	}
-	return strings.TrimSpace(b.String()), canPonder
+	return strings.TrimSpace(b.String())
 }
 
 func (g *Game) fakeThinkTime(ply int) time.Duration {
