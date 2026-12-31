@@ -144,7 +144,7 @@ func TestRecap(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := recap(c.fen, strings.Fields(c.moves), c.evals, c.result)
+			got := recap(c.fen, strings.Fields(c.moves), c.evals, c.result, maxChatLen)
 			if got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
@@ -152,6 +152,41 @@ func TestRecap(t *testing.T) {
 				t.Errorf("%d characters, max %d", len(got), maxChatLen)
 			}
 		})
+	}
+}
+
+func TestGoodbyeFitsTheChatLimit(t *testing.T) {
+	g := &Game{
+		isWhite: true,
+		me:      Player{Name: "OxRequin"},
+		opp:     Player{Name: "Opponent"},
+		state:   GameState{Status: "mate", Winner: "white", Moves: "e2e4 e7e5 d1h5 e8e7 h5e5"},
+	}
+	const (
+		story  = "I was winning from move 3 (+1234567.89)."
+		swing  = "Biggest swing: -1234567.89 to +1234567.89 after 2...Ke8-e7."
+		search = "Searched 999.9M nodes, median depth 245."
+	)
+	g.evals = []evaluation{
+		searched(cpAt(2, -123456789), 999_000_000, 245),
+		searched(cpAt(4, 123456789), 900_000, 245),
+	}
+	padding := strings.Repeat("x", maxChatLen-len(story)-1)
+	cases := []struct{ template, want string }{
+		{"{recap}", story + " " + swing},
+		{"Good game, {opponent}! {recap}", "Good game, Opponent! " + story + " " + swing},
+		{strings.Repeat("x", 50) + " {recap}", strings.Repeat("x", 50) + " " + story + " " + search},
+		{padding + " {recap}", padding + " " + story},
+		{padding + "xx{recap}", padding + "xx"},
+	}
+	for _, c := range cases {
+		got := g.expand(c.template)
+		if got != c.want {
+			t.Errorf("%q:\ngot  %q\nwant %q", c.template, got, c.want)
+		}
+		if len(got) > maxChatLen {
+			t.Errorf("%q: %d characters, max %d", c.template, len(got), maxChatLen)
+		}
 	}
 }
 

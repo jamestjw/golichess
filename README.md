@@ -273,6 +273,8 @@ When a game ends, the bot posts the `greeting` messages from the config. `{recap
 
 The scores are from the bot's point of view. The recap is empty if a side made no move, or if the engine evaluated no positions. The bot does not send an empty message.
 
+Lichess rejects messages longer than 140 characters. If the whole recap does not fit in the message, the bot leaves out the sentences that do not fit.
+
 ### Connection problems
 
 The bot reconnects when Lichess drops a stream. When Lichess rate limits a type of request, the bot sends no more requests of that type until the limit ends. It then retries a move that was rate limited.

@@ -596,12 +596,16 @@ func humanNumber(n int64) string {
 var braceRe = regexp.MustCompile(`\{[^}]*\}`)
 
 func (g *Game) expand(template string) string {
-	s := strings.NewReplacer(
-		"{me}", g.me.DisplayName(),
-		"{opponent}", g.opp.DisplayName(),
-		"{recap}", recap(g.full.InitialFen, g.moves(), g.evals, g.outcome()),
-	).Replace(template)
-	return strings.TrimSpace(braceRe.ReplaceAllString(s, ""))
+	fill := func(recap string) string {
+		s := strings.NewReplacer(
+			"{me}", g.me.DisplayName(),
+			"{opponent}", g.opp.DisplayName(),
+			"{recap}", recap,
+		).Replace(template)
+		return braceRe.ReplaceAllString(s, "")
+	}
+	room := maxChatLen - len(fill(""))
+	return strings.TrimSpace(fill(recap(g.full.InitialFen, g.moves(), g.evals, g.outcome(), room)))
 }
 
 func (g *Game) say(ctx context.Context, room, text string) {
