@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -74,6 +75,7 @@ type Game struct {
 	lastMoves *string
 	greeted   bool
 	scores    []int
+	evals     []evaluation
 	takebacks int
 	ended     bool
 	aborted   bool
@@ -302,6 +304,9 @@ func (g *Game) handleState(ctx context.Context, st GameState) error {
 	changed := g.lastMoves == nil || *g.lastMoves != st.Moves
 	moves := st.Moves
 	g.lastMoves = &moves
+	if changed {
+		g.evals = slices.DeleteFunc(g.evals, func(e evaluation) bool { return e.ply >= len(g.moves()) })
+	}
 
 	switch {
 	case g.over():
@@ -393,6 +398,7 @@ func (g *Game) play(ctx context.Context, received time.Time) error {
 	score := Score{IsMate: true, Mate: 1}
 	if res.Info.Score != nil {
 		score = *res.Info.Score
+		g.evals = append(g.evals, evaluation{ply: len(moves), info: res.Info})
 	}
 	g.scores = append(g.scores, score.Value())
 	g.logSearch(res)
@@ -590,8 +596,12 @@ func humanNumber(n int64) string {
 var braceRe = regexp.MustCompile(`\{[^}]*\}`)
 
 func (g *Game) expand(template string) string {
-	s := strings.NewReplacer("{me}", g.me.DisplayName(), "{opponent}", g.opp.DisplayName()).Replace(template)
-	return braceRe.ReplaceAllString(s, "")
+	s := strings.NewReplacer(
+		"{me}", g.me.DisplayName(),
+		"{opponent}", g.opp.DisplayName(),
+		"{recap}", recap(g.full.InitialFen, g.moves(), g.evals, g.outcome()),
+	).Replace(template)
+	return strings.TrimSpace(braceRe.ReplaceAllString(s, ""))
 }
 
 func (g *Game) say(ctx context.Context, room, text string) {
@@ -614,6 +624,18 @@ func (g *Game) greet(ctx context.Context) {
 	g.say(ctx, "spectator", version)
 }
 
+func (g *Game) outcome() string {
+	switch {
+	case g.state.Status == "aborted":
+		return "aborted"
+	case g.state.Winner != "white" && g.state.Winner != "black":
+		return "draw"
+	case (g.state.Winner == "white") == g.isWhite:
+		return "win"
+	}
+	return "loss"
+}
+
 func (g *Game) finish(ctx context.Context) {
 	if g.ended {
 		return
@@ -622,19 +644,7 @@ func (g *Game) finish(ctx context.Context) {
 	if g.engine != nil {
 		_ = g.engine.StopPondering(ctx)
 	}
-	result := "draw"
-	switch g.state.Winner {
-	case "white", "black":
-		if (g.state.Winner == "white") == g.isWhite {
-			result = "win"
-		} else {
-			result = "loss"
-		}
-	}
-	if g.state.Status == "aborted" {
-		result = "aborted"
-	}
-	g.log.Info("game over", "url", g.url(), "result", result, "status", g.state.Status)
+	g.log.Info("game over", "url", g.url(), "result", g.outcome(), "status", g.state.Status)
 	g.say(ctx, "player", g.expand(g.cfg.Greeting.Goodbye))
 	g.say(ctx, "spectator", g.expand(g.cfg.Greeting.GoodbyeSpectators))
 }

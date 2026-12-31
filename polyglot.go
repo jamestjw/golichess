@@ -171,6 +171,48 @@ func (p *Position) Play(uci string) error {
 	return nil
 }
 
+func replay(initialFEN string, moves []string) (*Position, error) {
+	p, err := ParseFEN(initialFEN)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range moves {
+		if err := p.Play(m); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+func (p *Position) LongAlgebraic(uci string) (string, error) {
+	next := *p
+	if err := next.Play(uci); err != nil {
+		return "", err
+	}
+	from, _ := parseSquare(uci[:2])
+	to, _ := parseSquare(uci[2:4])
+	piece := lower(p.board[from])
+	if piece == 'k' {
+		switch to - from {
+		case 2:
+			return "O-O", nil
+		case -2:
+			return "O-O-O", nil
+		}
+	}
+	name, sep, promo := "", "-", ""
+	if piece != 'p' {
+		name = strings.ToUpper(string(piece))
+	}
+	if p.board[to] != 0 || (piece == 'p' && from%8 != to%8) {
+		sep = "x"
+	}
+	if len(uci) == 5 {
+		promo = "=" + strings.ToUpper(uci[4:])
+	}
+	return name + uci[:2] + sep + uci[2:4] + promo, nil
+}
+
 func (p *Position) Key() uint64 {
 	var key uint64
 	for sq, c := range p.board {
@@ -338,14 +380,9 @@ func (ob *OpeningBook) Move(initialFEN string, moves []string) (move, book strin
 	if ob == nil || len(moves) > ob.cfg.MaxDepth*2-1 {
 		return "", "", false
 	}
-	p, err := ParseFEN(initialFEN)
+	p, err := replay(initialFEN, moves)
 	if err != nil {
 		return "", "", false
-	}
-	for _, m := range moves {
-		if err := p.Play(m); err != nil {
-			return "", "", false
-		}
 	}
 	for _, b := range ob.books {
 		if m, ok := pickBookMove(b.Moves(p), ob.cfg.Selection, ob.cfg.MinWeight); ok {

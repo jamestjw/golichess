@@ -267,6 +267,12 @@ When a game starts, the bot posts the `!version` line in the player and spectato
 | `!eval` | The engine's last evaluation. The bot gives it in the spectator chat, but not to its opponent. |
 | `!queue` | The players whose challenges are in the queue. |
 
+When a game ends, the bot posts the `greeting` messages from the config. `{recap}` in a message becomes a summary of the game from the engine's evaluations, such as this one:
+
+> I was winning from move 26 (+2.10). Biggest swing: +0.31 to +2.10 after 25...Qd8xb2. Searched 1.2G nodes, median depth 27.
+
+The scores are from the bot's point of view. The recap is empty if a side made no move, or if the engine evaluated no positions. The bot does not send an empty message.
+
 ### Connection problems
 
 The bot reconnects when Lichess drops a stream. When Lichess rate limits a type of request, the bot sends no more requests of that type until the limit ends. It then retries a move that was rate limited.

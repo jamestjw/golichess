@@ -78,9 +78,9 @@ challenge:                         # Only standard chess with a real-time clock 
   bullet_requires_increment: false
   max_simultaneous_games_per_user: 5
 
-greeting:                          # Sent when a game ends. {me} and {opponent} are replaced. Leave empty to stay quiet.
+greeting:                          # Sent when a game ends. {me}, {opponent}, and {recap} are replaced. Leave empty to stay quiet.
   goodbye: "Good game!"
-  goodbye_spectators: "Thanks for watching!"
+  goodbye_spectators: "{recap}"    # {recap} sums up the game from the engine's evaluations. It is empty if a side made no move or the engine evaluated nothing.
 
 matchmaking:                       # Challenge other bots when idle. Standard chess with a real-time clock only.
   allow_matchmaking: false
