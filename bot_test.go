@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -184,6 +185,7 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	cfg.Engine.Ponder = true
 	cfg.Engine.UCIOptions = map[string]any{"Threads": 1, "Hash": 16}
 	cfg.Greeting.Goodbye = "Bye {opponent}, from {me}{junk}"
+	cfg.Greeting.GoodbyeSpectators = "{recap}"
 
 	li, _ := NewClient(cfg.URL, cfg.Token)
 	if err := li.CheckToken(ctx); err != nil {
@@ -220,5 +222,9 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	}
 	if len(f.chats) == 0 || !strings.HasPrefix(f.chats[0], "player: engine ") || !slices.Contains(f.chats, "player: Bye Opp, from TestBot") {
 		t.Errorf("chats = %q", f.chats)
+	}
+	recapRe := regexp.MustCompile(`^spectator: (My eval (ranged from|stayed at)|I was winning from move) .*Searched \S+ nodes, median depth \d+\.$`)
+	if !slices.ContainsFunc(f.chats, recapRe.MatchString) {
+		t.Errorf("no recap for the spectators in %q", f.chats)
 	}
 }
