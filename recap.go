@@ -23,7 +23,7 @@ func (e evaluation) winningChance() float64 {
 	return 1 / (1 + math.Exp(-winningChanceSlope*float64(e.info.Score.Value())))
 }
 
-func recap(initialFEN string, moves []string, evals []evaluation, result string) string {
+func recap(initialFEN string, moves []string, evals []evaluation, result string, maxLen int) string {
 	if len(evals) == 0 || len(moves) < 2 {
 		return ""
 	}
@@ -41,7 +41,13 @@ func recap(initialFEN string, moves []string, evals []evaluation, result string)
 	if nodes > 0 {
 		sentences = append(sentences, fmt.Sprintf("Searched %s nodes, median depth %d.", humanNumber(nodes), depths[len(depths)/2]))
 	}
-	return strings.Join(sentences, " ")
+	text := ""
+	for _, s := range sentences {
+		if longer := strings.TrimSpace(text + " " + s); len(longer) <= maxLen {
+			text = longer
+		}
+	}
+	return text
 }
 
 func recapStory(evals []evaluation, result string) string {
