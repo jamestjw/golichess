@@ -184,7 +184,7 @@ func replay(initialFEN string, moves []string) (*Position, error) {
 	return p, nil
 }
 
-func (p *Position) LongAlgebraic(uci string) (string, error) {
+func (p *Position) Describe(uci string) (string, error) {
 	next := *p
 	if err := next.Play(uci); err != nil {
 		return "", err
@@ -200,17 +200,20 @@ func (p *Position) LongAlgebraic(uci string) (string, error) {
 			return "O-O-O", nil
 		}
 	}
-	name, sep, promo := "", "-", ""
-	if piece != 'p' {
-		name = strings.ToUpper(string(piece))
-	}
+	name, capture, promotion := strings.ToUpper(string(piece)), "", ""
 	if p.board[to] != 0 || (piece == 'p' && from%8 != to%8) {
-		sep = "x"
+		capture = "x"
+	}
+	if piece == 'p' {
+		name = ""
+		if capture != "" {
+			name = uci[:1]
+		}
 	}
 	if len(uci) == 5 {
-		promo = "=" + strings.ToUpper(uci[4:])
+		promotion = "=" + strings.ToUpper(uci[4:])
 	}
-	return name + uci[:2] + sep + uci[2:4] + promo, nil
+	return name + capture + uci[2:4] + promotion, nil
 }
 
 func (p *Position) Key() uint64 {
