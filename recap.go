@@ -23,11 +23,11 @@ func (e evaluation) winningChance() float64 {
 	return 1 / (1 + math.Exp(-winningChanceSlope*float64(e.info.Score.Value())))
 }
 
-func recap(initialFEN string, moves []string, evals []evaluation, result string, maxLen int) string {
+func recap(initialFEN string, moves []string, evals []evaluation, result string, isWhite bool, maxLen int) string {
 	if len(evals) == 0 || len(moves) < 2 {
 		return ""
 	}
-	sentences := []string{recapStory(evals, result)}
+	sentences := []string{recapStory(evals, result, isWhite)}
 	if swing := recapSwing(initialFEN, moves, evals); swing != "" {
 		sentences = append(sentences, swing)
 	}
@@ -53,13 +53,16 @@ func median[T cmp.Ordered](values []T) T {
 	return slices.Sorted(slices.Values(values))[len(values)/2]
 }
 
-func recapStory(evals []evaluation, result string) string {
+func recapStory(evals []evaluation, result string, isWhite bool) string {
 	sign, state := 0, ""
 	switch result {
 	case "win":
 		sign, state = 1, "winning"
 	case "loss":
 		sign, state = -1, "losing"
+	}
+	if !isWhite {
+		sign = -sign
 	}
 	start := len(evals)
 	for start > 0 && sign*evals[start-1].info.Score.Value() >= decisiveScore {

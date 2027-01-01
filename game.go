@@ -398,7 +398,7 @@ func (g *Game) play(ctx context.Context, received time.Time) error {
 	score := Score{IsMate: true, Mate: 1}
 	if res.Info.Score != nil {
 		score = *res.Info.Score
-		g.evals = append(g.evals, evaluation{ply: len(moves), info: res.Info})
+		g.evals = append(g.evals, evaluation{ply: len(moves), info: g.whitePerspective(res.Info)})
 	}
 	g.scores = append(g.scores, score.Value())
 	g.logSearch(res)
@@ -554,7 +554,8 @@ func (g *Game) logSearch(res SearchResult) {
 func (g *Game) stats(info Info) []string {
 	var out []string
 	if info.Score != nil {
-		out = append(out, "Evaluation: "+info.Score.String())
+		score := g.whitePerspective(info).Score
+		out = append(out, "Evaluation: "+score.String())
 	}
 	if len(info.WDL) == 3 {
 		total := info.WDL[0] + info.WDL[1] + info.WDL[2]
@@ -581,6 +582,17 @@ func (g *Game) stats(info Info) []string {
 	return out
 }
 
+func (g *Game) whitePerspective(info Info) Info {
+	if g.isWhite || info.Score == nil {
+		return info
+	}
+	score := *info.Score
+	score.CP = -score.CP
+	score.Mate = -score.Mate
+	info.Score = &score
+	return info
+}
+
 func humanNumber(n int64) string {
 	switch {
 	case n >= 1e9:
@@ -605,7 +617,7 @@ func (g *Game) expand(template string) string {
 		return braceRe.ReplaceAllString(s, "")
 	}
 	room := maxChatLen - len(fill(""))
-	return strings.TrimSpace(fill(recap(g.full.InitialFen, g.moves(), g.evals, g.outcome(), room)))
+	return strings.TrimSpace(fill(recap(g.full.InitialFen, g.moves(), g.evals, g.outcome(), g.isWhite, room)))
 }
 
 func (g *Game) say(ctx context.Context, room, text string) {

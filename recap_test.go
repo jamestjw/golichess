@@ -144,7 +144,7 @@ func TestRecap(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := recap(c.fen, strings.Fields(c.moves), c.evals, c.result, maxChatLen)
+			got := recap(c.fen, strings.Fields(c.moves), c.evals, c.result, true, maxChatLen)
 			if got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
@@ -152,6 +152,15 @@ func TestRecap(t *testing.T) {
 				t.Errorf("%d characters, max %d", len(got), maxChatLen)
 			}
 		})
+	}
+}
+
+func TestRecapStoryBlackBotUsesWhiteRelativeScores(t *testing.T) {
+	evals := []evaluation{cpAt(0, -30), cpAt(2, -250)}
+	got := recapStory(evals, "win", false)
+	want := "I was winning from move 2 (-2.50)."
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

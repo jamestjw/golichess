@@ -271,7 +271,7 @@ When a game ends, the bot posts the `greeting` messages from the config. `{recap
 
 > I was winning from move 26 (+2.10). Biggest swing: +0.31 to +2.10 after 25...Qxb2. Median per move: 31.5M nodes, depth 27.
 
-The scores are from the bot's point of view. The recap is empty if a side made no move, or if the engine evaluated no positions. The bot does not send an empty message.
+Scores use the standard White-relative convention: positive favors White and negative favors Black. The recap is empty if a side made no move, or if the engine evaluated no positions. The bot does not send an empty message.
 
 Lichess rejects messages longer than 140 characters. If the whole recap does not fit in the message, the bot leaves out the sentences that do not fit.
 

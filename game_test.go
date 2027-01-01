@@ -35,3 +35,15 @@ func TestPonderClockCountsTheMoveJustPlayed(t *testing.T) {
 		check("go ponder", g.ponderArgs(received, 10), 56700)
 	}
 }
+
+func TestWhitePerspective(t *testing.T) {
+	score := Score{CP: 1680}
+	g := Game{isWhite: false}
+	got := g.whitePerspective(Info{Score: &score})
+	if got.Score.CP != -1680 {
+		t.Fatalf("got %d centipawns, want -1680", got.Score.CP)
+	}
+	if score.CP != 1680 {
+		t.Fatalf("input score was mutated: got %d centipawns", score.CP)
+	}
+}
