@@ -269,7 +269,7 @@ When a game starts, the bot posts the `!version` line in the player and spectato
 
 When a game ends, the bot posts the `greeting` messages from the config. `{recap}` in a message becomes a summary of the game from the engine's evaluations, such as this one:
 
-> I was winning from move 26 (+2.10). Biggest swing: +0.31 to +2.10 after 25...Qd8xb2. Searched 1.2G nodes, median depth 27.
+> I was winning from move 26 (+2.10). Biggest swing: +0.31 to +2.10 after 25...Qxb2. Median per move: 31.5M nodes, depth 27.
 
 The scores are from the bot's point of view. The recap is empty if a side made no move, or if the engine evaluated no positions. The bot does not send an empty message.
 

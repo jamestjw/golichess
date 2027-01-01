@@ -223,7 +223,7 @@ func TestPlaysGameAgainstFakeLichess(t *testing.T) {
 	if len(f.chats) == 0 || !strings.HasPrefix(f.chats[0], "player: engine ") || !slices.Contains(f.chats, "player: Bye Opp, from TestBot") {
 		t.Errorf("chats = %q", f.chats)
 	}
-	recapRe := regexp.MustCompile(`^spectator: (My eval (ranged from|stayed at)|I was winning from move) .*Searched \S+ nodes, median depth \d+\.$`)
+	recapRe := regexp.MustCompile(`^spectator: (My eval (ranged from|stayed at)|I was winning from move) .*Median per move: \S+ nodes, depth \d+\.$`)
 	if !slices.ContainsFunc(f.chats, recapRe.MatchString) {
 		t.Errorf("no recap for the spectators in %q", f.chats)
 	}

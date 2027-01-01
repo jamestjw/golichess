@@ -31,15 +31,14 @@ func recap(initialFEN string, moves []string, evals []evaluation, result string,
 	if swing := recapSwing(initialFEN, moves, evals); swing != "" {
 		sentences = append(sentences, swing)
 	}
-	var nodes int64
+	var nodes []int64
 	var depths []int
 	for _, e := range evals {
-		nodes += e.info.Nodes
+		nodes = append(nodes, e.info.Nodes)
 		depths = append(depths, e.info.Depth)
 	}
-	slices.Sort(depths)
-	if nodes > 0 {
-		sentences = append(sentences, fmt.Sprintf("Searched %s nodes, median depth %d.", humanNumber(nodes), depths[len(depths)/2]))
+	if n := median(nodes); n > 0 {
+		sentences = append(sentences, fmt.Sprintf("Median per move: %s nodes, depth %d.", humanNumber(n), median(depths)))
 	}
 	text := ""
 	for _, s := range sentences {
@@ -48,6 +47,10 @@ func recap(initialFEN string, moves []string, evals []evaluation, result string,
 		}
 	}
 	return text
+}
+
+func median[T cmp.Ordered](values []T) T {
+	return slices.Sorted(slices.Values(values))[len(values)/2]
 }
 
 func recapStory(evals []evaluation, result string) string {
@@ -94,8 +97,8 @@ func describeMove(initialFEN string, moves []string) string {
 	last := len(moves) - 1
 	move := moves[last]
 	if p, err := replay(initialFEN, moves[:last]); err == nil {
-		if long, err := p.LongAlgebraic(move); err == nil {
-			move = long
+		if name, err := p.Describe(move); err == nil {
+			move = name
 		}
 	}
 	dots := "."

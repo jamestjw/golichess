@@ -51,27 +51,27 @@ func TestRecap(t *testing.T) {
 				searched(cpAt(2, 25), 499_000_000, 30),
 				searched(mateAt(4, 1), 1_000_000, 12),
 			},
-			want: "I was winning from move 3 (#1). Biggest swing: +0.25 to #1 after 2...Ke8-e7. Searched 1.2G nodes, median depth 30.",
+			want: "I was winning from move 3 (#1). Biggest swing: +0.25 to #1 after 2...Ke7. Median per move: 499.0M nodes, depth 30.",
 		},
 		{
 			name: "win after a white blunder", moves: "f2f3 e7e5 g2g4 d8h4", result: "win",
 			evals: []evaluation{cpAt(1, 50), mateAt(3, 1)},
-			want:  "I was winning from move 2 (#1). Biggest swing: +0.50 to #1 after 2.g2-g4.",
+			want:  "I was winning from move 2 (#1). Biggest swing: +0.50 to #1 after 2.g4.",
 		},
 		{
 			name: "loss", moves: "e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7", result: "loss",
 			evals: []evaluation{cpAt(1, -20), cpAt(3, -30), cpAt(5, -235)},
-			want:  "I was losing from move 3 (-2.35). Biggest swing: -0.30 to -2.35 after 3.Qd1-h5.",
+			want:  "I was losing from move 3 (-2.35). Biggest swing: -0.30 to -2.35 after 3.Qh5.",
 		},
 		{
 			name: "loss to a forced mate", moves: "e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7", result: "loss",
 			evals: []evaluation{cpAt(1, -20), cpAt(3, -30), mateAt(5, -1)},
-			want:  "I was losing from move 3 (#-1). Biggest swing: -0.30 to #-1 after 3.Qd1-h5.",
+			want:  "I was losing from move 3 (#-1). Biggest swing: -0.30 to #-1 after 3.Qh5.",
 		},
 		{
 			name: "win counts from the last time the score became decisive", moves: italian, result: "win",
 			evals: []evaluation{cpAt(0, 250), cpAt(2, 100), cpAt(4, 200), cpAt(6, 300)},
-			want:  "I was winning from move 3 (+2.00). Biggest swing: +2.50 to +1.00 after 1...e7-e5.",
+			want:  "I was winning from move 3 (+2.00). Biggest swing: +2.50 to +1.00 after 1...e5.",
 		},
 		{
 			name: "quiet draw", moves: italian, result: "draw",
@@ -91,7 +91,7 @@ func TestRecap(t *testing.T) {
 		{
 			name: "win from an even eval", moves: italian, result: "win",
 			evals: []evaluation{cpAt(0, 10), cpAt(2, 199)},
-			want:  "My eval ranged from +0.10 to +1.99. Biggest swing: +0.10 to +1.99 after 1...e7-e5.",
+			want:  "My eval ranged from +0.10 to +1.99. Biggest swing: +0.10 to +1.99 after 1...e5.",
 		},
 		{
 			name: "loss from a winning eval", moves: italian, result: "loss",
@@ -101,7 +101,7 @@ func TestRecap(t *testing.T) {
 		{
 			name: "piece capture", moves: "e2e4 d7d5 e4d5 d8d5", result: "draw",
 			evals: []evaluation{cpAt(2, 0), cpAt(4, 150)},
-			want:  "My eval ranged from +0.00 to +1.50. Biggest swing: +0.00 to +1.50 after 2...Qd8xd5.",
+			want:  "My eval ranged from +0.00 to +1.50. Biggest swing: +0.00 to +1.50 after 2...Qxd5.",
 		},
 		{
 			name: "short castling", moves: "e2e4 e7e5 g1f3 g8f6 f1c4 f8c5 e1g1", result: "draw",
@@ -116,17 +116,17 @@ func TestRecap(t *testing.T) {
 		{
 			name: "en passant", moves: "e2e4 a7a6 e4e5 d7d5 e5d6", result: "draw",
 			evals: []evaluation{cpAt(3, 0), cpAt(5, 150)},
-			want:  "My eval ranged from +0.00 to +1.50. Biggest swing: +0.00 to +1.50 after 3.e5xd6.",
+			want:  "My eval ranged from +0.00 to +1.50. Biggest swing: +0.00 to +1.50 after 3.exd6.",
 		},
 		{
 			name: "promotion with a capture", moves: "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 d7d6 b7a8q", result: "loss",
 			evals: []evaluation{cpAt(7, -150), cpAt(9, -900)},
-			want:  "I was losing from move 5 (-9.00). Biggest swing: -1.50 to -9.00 after 5.b7xa8=Q.",
+			want:  "I was losing from move 5 (-9.00). Biggest swing: -1.50 to -9.00 after 5.bxa8=Q.",
 		},
 		{
 			name: "promotion from a custom position", fen: "4k3/8/P7/8/8/8/8/4K3 w - - 0 1", moves: "a6a7 e8d7 a7a8n", result: "draw",
 			evals: []evaluation{cpAt(1, -900), cpAt(3, 0)},
-			want:  "My eval ranged from -9.00 to +0.00. Biggest swing: -9.00 to +0.00 after 2.a7-a8=N.",
+			want:  "My eval ranged from -9.00 to +0.00. Biggest swing: -9.00 to +0.00 after 2.a8=N.",
 		},
 		{
 			name: "moves that cannot be replayed", moves: "e2e4 e7e5 d4d5", result: "draw",
@@ -139,7 +139,7 @@ func TestRecap(t *testing.T) {
 				searched(cpAt(244, 12345), 999_000_000, 245),
 				searched(cpAt(246, -12345), 900_000, 100),
 			},
-			want: "I was losing from move 124 (-123.45). Biggest swing: +123.45 to -123.45 after 123...b2xa1=Q. Searched 999.9M nodes, median depth 245.",
+			want: "I was losing from move 124 (-123.45). Biggest swing: +123.45 to -123.45 after 123...bxa1=Q. Median per move: 999.0M nodes, depth 245.",
 		},
 	}
 	for _, c := range cases {
@@ -163,13 +163,13 @@ func TestGoodbyeFitsTheChatLimit(t *testing.T) {
 		state:   GameState{Status: "mate", Winner: "white", Moves: "e2e4 e7e5 d1h5 e8e7 h5e5"},
 	}
 	const (
-		story  = "I was winning from move 3 (+1234567.89)."
-		swing  = "Biggest swing: -1234567.89 to +1234567.89 after 2...Ke8-e7."
-		search = "Searched 999.9M nodes, median depth 245."
+		story  = "I was winning from move 3 (+123456789.00)."
+		swing  = "Biggest swing: -123456789.00 to +123456789.00 after 2...Ke7."
+		search = "Median per move: 999.0M nodes, depth 245."
 	)
 	g.evals = []evaluation{
-		searched(cpAt(2, -123456789), 999_000_000, 245),
-		searched(cpAt(4, 123456789), 900_000, 245),
+		searched(cpAt(2, -12345678900), 999_000_000, 245),
+		searched(cpAt(4, 12345678900), 900_000, 245),
 	}
 	padding := strings.Repeat("x", maxChatLen-len(story)-1)
 	cases := []struct{ template, want string }{
@@ -177,7 +177,7 @@ func TestGoodbyeFitsTheChatLimit(t *testing.T) {
 		{"Good game, {opponent}! {recap}", "Good game, Opponent! " + story + " " + swing},
 		{strings.Repeat("x", 50) + " {recap}", strings.Repeat("x", 50) + " " + story + " " + search},
 		{padding + " {recap}", padding + " " + story},
-		{padding + "xx{recap}", padding + "xx"},
+		{strings.Repeat("x", 120) + "{recap}", strings.Repeat("x", 120)},
 	}
 	for _, c := range cases {
 		got := g.expand(c.template)
@@ -225,7 +225,7 @@ func TestSpectatorGoodbye(t *testing.T) {
 				{Status: "started", Moves: evaluated + " d1h5"},
 				{Status: "resign", Moves: evaluated + " d1h5", Winner: "white"},
 			},
-			want: []string{"My eval stayed at +0.30. Searched 1.0K nodes, median depth 10."},
+			want: []string{"My eval stayed at +0.30. Median per move: 1.0K nodes, depth 10."},
 		},
 		{
 			name: "another move after a takeback",
@@ -237,7 +237,7 @@ func TestSpectatorGoodbye(t *testing.T) {
 				{Status: "started", Moves: evaluated + " d1h5 b8c6"},
 				{Status: "resign", Moves: evaluated + " d1h5 b8c6", Winner: "white"},
 			},
-			want: []string{"My eval ranged from +0.30 to +0.40. Searched 2.0K nodes, median depth 10."},
+			want: []string{"My eval ranged from +0.30 to +0.40. Median per move: 1.0K nodes, depth 10."},
 		},
 	}
 	for _, c := range cases {
